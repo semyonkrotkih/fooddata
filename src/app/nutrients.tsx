@@ -21,7 +21,7 @@ function buildRequest(selections: IngredientSelection[]): FoodAmount[] {
     if (s.foodId == null) continue;
     totals.set(s.foodId, (totals.get(s.foodId) ?? 0) + toGrams(s.amount, s.units));
   }
-  return [...totals].map(([key, value]) => ({ key, value }));
+  return [...totals].map(([foodId, amount]) => ({ foodId, amount }));
 }
 
 const numberFormat = new Intl.NumberFormat('da-DK', { maximumFractionDigits: 2 });

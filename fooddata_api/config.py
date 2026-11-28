@@ -1,14 +1,23 @@
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
-# Load .env deployed next to this file (/home/site/wwwroot/.env on Azure).
+# Env files are looked up next to this file (/home/site/wwwroot on Azure) and in its parent
+# folder (the repo root when running locally). .env.local (git-ignored, never deployed)
+# overrides .env, so local runs use development settings while Azure uses production.
 # Variables already set in the environment (e.g. App Service app settings) take precedence.
-load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+_HERE = Path(__file__).resolve().parent
+_file_values: dict[str, str] = {}
+for _folder in (_HERE.parent, _HERE):
+    for _name in (".env", ".env.local"):
+        _path = _folder / _name
+        if _path.is_file():
+            _file_values.update({k: v for k, v in dotenv_values(_path).items() if v is not None})
+for _key, _value in _file_values.items():
+    os.environ.setdefault(_key, _value)
 
-# .env files use APP_ENVIRONMENT; APP_ENV is still accepted for backwards compatibility.
-APP_ENV = os.getenv("APP_ENVIRONMENT")
+APP_ENV = os.getenv("APP_ENVIRONMENT") if os.getenv("APP_ENVIRONMENT") is not None else "development" 
 IS_PRODUCTION = APP_ENV.lower() == "production"
 
 if IS_PRODUCTION:

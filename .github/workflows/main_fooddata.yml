@@ -51,12 +51,15 @@ jobs:
           source antenv/bin/activate
           pip install -r requirements.txt
 
-      # Only the files that get deployed are packaged, flat at the artifact root:
-      # the API files from fooddata_api/ plus .env from the repo root (its parent folder).
+      # Only the files that get deployed are packaged, laid out as in fooddata_api/ (which becomes
+      # /home/site/wwwroot): the API files, the contracts/ and modules/ packages, plus .env from
+      # the repo root (its parent folder).
       - name: Stage deployment files
         run: |
-          mkdir -p deploy
+          mkdir -p deploy/contracts deploy/modules
           cp "$APP_DIR/api.py" "$APP_DIR/config.py" "$APP_DIR/requirements.txt" "$APP_DIR/startup.sh" deploy/
+          cp "$APP_DIR"/contracts/*.py deploy/contracts/
+          cp "$APP_DIR"/modules/*.py deploy/modules/
           cp .env deploy/.env
 
       - name: Upload artifact for deployment jobs
@@ -127,7 +130,8 @@ jobs:
             --query "{scmType:scmType,linuxFxVersion:linuxFxVersion}" -o table
           az resource show --ids "${SITE_ID}/basicPublishingCredentialsPolicies/scm" --query "{scmBasicAuth:properties.allow}" -o table || true
 
-      # Copy only api.py, config.py, requirements.txt, startup.sh and .env into /home/site/wwwroot using
+      # Copy only the staged files (api.py, config.py, requirements.txt, startup.sh, .env and the
+      # contracts/ and modules/ packages) into /home/site/wwwroot using
       # Kudu OneDeploy type=static: each file is written as-is, with no Oryx build.
       - name: 'Deploy to Azure Web App'
         id: deploy-to-webapp
@@ -138,7 +142,8 @@ jobs:
           echo "SCM_HOST=$SCM_HOST" >> "$GITHUB_ENV"
           TOKEN=$(az account get-access-token --query accessToken -o tsv)
 
-          for f in api.py config.py requirements.txt startup.sh .env; do
+          # Every staged file, keeping its relative path (e.g. modules/food_matcher.py)
+          for f in $(cd app && find . -type f | sed 's|^\./||' | sort); do
             echo "--- Copying $f to /home/site/wwwroot/$f ---"
             STATUS=$(curl -s -o response.txt -w "%{http_code}" -X POST \
               -H "Authorization: Bearer $TOKEN" \

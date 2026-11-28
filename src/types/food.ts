@@ -11,8 +11,8 @@ export type FindFoodsResponse = {
 
 // Request item for /FoodData/FoodNutrients: food id -> amount in grams.
 export type FoodAmount = {
-  key: number;
-  value: number;
+  foodId: number;
+  amount: number;
 };
 
 export type Nutrient = {
