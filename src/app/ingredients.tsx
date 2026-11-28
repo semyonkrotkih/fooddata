@@ -1,12 +1,21 @@
 import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { findFoods } from '../api/foodData';
+import { postRecipe } from '../api/recipe';
 import { FoodDropdown } from '../components/FoodDropdown';
-import { setSelections, useRecipe } from '../store/recipeStore';
+import { markRecipeSaved, useRecipe } from '../store/recipeStore';
 import type { FoodMatch, IngredientSelection } from '../types/food';
-import type { Ingredient } from '../types/recipe';
+import type { Ingredient, RecipeInput } from '../types/recipe';
 
 type RowState = {
   loading: boolean;
@@ -25,16 +34,22 @@ export default function IngredientsScreen() {
   const recipe = useRecipe();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const ingredients = recipe?.ingridients ?? [];
+  const ingredients = recipe?.ingredients ?? [];
+  // A recipe opened from the saved list already has its foods; don't look up matches for it.
+  const isSaved = recipe?.id != null;
   const [rows, setRows] = useState<RowState[]>(() =>
-    ingredients.map(() => ({ loading: true, error: null, matches: [], selectedId: null })),
+    ingredients.map(() => ({ loading: !isSaved, error: null, matches: [], selectedId: null })),
   );
+  const [name, setName] = useState(recipe?.name ?? '');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isSaved) return;
     let cancelled = false;
 
     ingredients.forEach((item, index) => {
-      findFoods(item.ingridient)
+      findFoods(item.ingredientName)
         .then((res) => {
           if (cancelled) return;
           // Matches are pre-sorted by the API; pick the best one by default.
@@ -70,20 +85,50 @@ export default function IngredientsScreen() {
   }
 
   const stillLoading = rows.some((r) => r.loading);
+  const trimmedName = name.trim();
+  const disabled = stillLoading || saving || (!isSaved && trimmedName.length === 0);
 
-  function handleSubmit() {
+  async function handleSubmit() {
+    if (!recipe || disabled) return;
     const selections: IngredientSelection[] = ingredients.map((item, index) => {
       const row = rows[index];
       const food = row?.matches.find((m) => m.food_id === row.selectedId) ?? null;
       return {
-        ingredient: item.ingridient,
+        ingredient: item.ingredientName,
         amount: item.amount,
         units: item.units,
         foodId: food?.food_id ?? null,
         foodName: food?.food_name ?? null,
       };
     });
-    setSelections(selections);
+
+    // Only a recipe extracted from a URL is new; a saved one is already stored.
+    if (!isSaved) {
+      const input: RecipeInput = {
+        Id: null,
+        Name: trimmedName,
+        DanishName: trimmedName,
+        Ingredients: selections.map((s) => ({
+          Id: null,
+          Name: s.ingredient,
+          DanishName: s.ingredient,
+          FoodId: s.foodId,
+          Quantity: s.amount ?? 0,
+          Units: s.units ?? '',
+        })),
+      };
+      setSaving(true);
+      setSaveError(null);
+      try {
+        markRecipeSaved(await postRecipe(input), trimmedName);
+      } catch (e) {
+        setSaveError(e instanceof Error ? e.message : 'Noget gik galt');
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+
     router.push('/nutrients');
   }
 
@@ -95,7 +140,19 @@ export default function IngredientsScreen() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <>
-            <Text style={styles.title}>{recipe.nameDanish || recipe.name}</Text>
+            {isSaved ? (
+              <Text style={styles.title}>{recipe.name}</Text>
+            ) : (
+              <TextInput
+                style={styles.nameInput}
+                value={name}
+                onChangeText={setName}
+                placeholder="Opskriftens navn"
+                accessibilityLabel="Opskriftens navn"
+                returnKeyType="done"
+                editable={!saving}
+              />
+            )}
             <View style={styles.headerRow}>
               <Text style={[styles.headerCell, styles.colName]}>Ingrediens</Text>
               <Text style={[styles.headerCell, styles.colFood]}>Fødevare</Text>
@@ -108,16 +165,20 @@ export default function IngredientsScreen() {
           const row = rows[index];
           return (
             <View style={styles.row}>
-              <Text style={[styles.cell, styles.colName]}>{item.ingridient}</Text>
+              <Text style={[styles.cell, styles.colName]}>{item.ingredientName}</Text>
               <View style={styles.colFood}>
-                <FoodDropdown
-                  ingredient={item.ingridient}
-                  matches={row?.matches ?? []}
-                  selectedId={row?.selectedId ?? null}
-                  loading={row?.loading}
-                  error={row?.error}
-                  onSelect={(foodId) => updateRow(index, { selectedId: foodId })}
-                />
+                {isSaved ? (
+                  <Text style={styles.cell}>{item.ingredientName}</Text>
+                ) : (
+                  <FoodDropdown
+                    ingredient={item.ingredientName}
+                    matches={row?.matches ?? []}
+                    selectedId={row?.selectedId ?? null}
+                    loading={row?.loading}
+                    error={row?.error}
+                    onSelect={(foodId) => updateRow(index, { selectedId: foodId })}
+                  />
+                )}
               </View>
               <Text style={[styles.cell, styles.colAmount, styles.right, styles.amount]}>
                 {formatAmount(item)}
@@ -128,17 +189,22 @@ export default function IngredientsScreen() {
       />
 
       <View style={[styles.footer, { paddingBottom: 12 + insets.bottom }]}>
+        {saveError && <Text style={styles.error}>{saveError}</Text>}
         <Pressable
           onPress={handleSubmit}
-          disabled={stillLoading}
+          disabled={disabled}
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.submit,
-            stillLoading && styles.submitDisabled,
+            disabled && styles.submitDisabled,
             pressed && styles.submitPressed,
           ]}
         >
-          <Text style={styles.submitText}>Gem</Text>
+          {saving ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.submitText}>Gem</Text>
+          )}
         </Pressable>
       </View>
     </View>
@@ -161,6 +227,17 @@ const styles = StyleSheet.create({
     color: '#222',
     marginTop: 16,
     marginBottom: 12,
+  },
+  nameInput: {
+    height: 48,
+    marginTop: 16,
+    marginBottom: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 24,
+    fontSize: 16,
+    backgroundColor: '#fafafa',
   },
   headerRow: {
     flexDirection: 'row',
@@ -225,6 +302,11 @@ const styles = StyleSheet.create({
   },
   submitDisabled: {
     backgroundColor: '#9e9e9e',
+  },
+  error: {
+    color: '#c62828',
+    marginBottom: 8,
+    textAlign: 'center',
   },
   submitText: {
     color: '#fff',

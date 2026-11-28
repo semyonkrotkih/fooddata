@@ -1,7 +1,8 @@
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,8 +11,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { readRecipe } from '../api/recipe';
+import { fetchRecipe, listRecipes, readRecipe } from '../api/recipe';
 import { setRecipe } from '../store/recipeStore';
+import type { RecipeSummary } from '../types/recipe';
+
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Noget gik galt');
 
 export default function SearchScreen() {
   const router = useRouter();
@@ -19,20 +23,65 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canSearch = url.trim().length > 0 && !loading;
+  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
+  const [recipesLoading, setRecipesLoading] = useState(true);
+  const [recipesError, setRecipesError] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<number | null>(null);
+
+  const busy = loading || openingId != null;
+  const canSearch = url.trim().length > 0 && !busy;
+
+  // Reload on focus so a recipe saved on the ingredients screen shows up when returning.
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      setRecipesLoading(true);
+      setRecipesError(null);
+      listRecipes()
+        .then((data) => {
+          if (!cancelled) setRecipes(data);
+        })
+        .catch((e) => {
+          if (!cancelled) setRecipesError(errorMessage(e));
+        })
+        .finally(() => {
+          if (!cancelled) setRecipesLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, []),
+  );
 
   async function handleSearch() {
     if (!canSearch) return;
+    const trimmed = url.trim();
     setLoading(true);
     setError(null);
     try {
-      const result = await readRecipe(url.trim());
-      setRecipe(result);
+      const ingredients = await readRecipe(trimmed);
+      // The user names a URL-extracted recipe on the ingredients screen.
+      setRecipe({ id: null, name: '', ingredients });
       router.push('/ingredients');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Noget gik galt');
+      setError(errorMessage(e));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleOpen(item: RecipeSummary) {
+    if (busy) return;
+    setOpeningId(item.Id);
+    setError(null);
+    try {
+      const ingredients = await fetchRecipe(item.Id);
+      setRecipe({ id: item.Id, name: item.DanishName, ingredients });
+      router.push('/ingredients');
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setOpeningId(null);
     }
   }
 
@@ -41,45 +90,72 @@ export default function SearchScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={styles.row}>
+      <View style={styles.content}>
         <TextInput
           style={styles.input}
           value={url}
           onChangeText={setUrl}
           placeholder="Indsæt opskrift-URL"
-          autoFocus
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
           inputMode="url"
           returnKeyType="search"
           onSubmitEditing={handleSearch}
-          editable={!loading}
+          editable={!busy}
+        />
+
+        <Pressable
+          onPress={handleSearch}
+          disabled={!canSearch}
+          accessibilityRole="button"
+          accessibilityLabel="Søg"
+          style={({ pressed }) => [
+            styles.button,
+            !canSearch && styles.buttonDisabled,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.buttonText}>Søg</Text>
+          )}
+        </Pressable>
+
+        {error && <Text style={styles.error}>{error}</Text>}
+
+        <FlatList
+          style={styles.list}
+          data={recipes}
+          keyExtractor={(item) => String(item.Id)}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={<Text style={styles.listTitle}>Gemte opskrifter</Text>}
+          ListEmptyComponent={
+            recipesLoading ? (
+              <ActivityIndicator style={styles.listStatus} color="#2e7d32" />
+            ) : (
+              <Text style={[styles.listStatus, recipesError ? styles.errorText : styles.muted]}>
+                {recipesError ?? 'Ingen gemte opskrifter'}
+              </Text>
+            )
+          }
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={() => handleOpen(item)}
+              disabled={busy}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
+            >
+              <Text style={styles.itemText} numberOfLines={2}>
+                {item.DanishName}
+              </Text>
+              {openingId === item.Id && <ActivityIndicator size="small" color="#2e7d32" />}
+            </Pressable>
+          )}
         />
       </View>
-
-      
-      <View style={[styles.footer, { paddingBottom: 0 }]}>
-        <Pressable
-            onPress={handleSearch}
-            disabled={!canSearch}
-            accessibilityRole="button"
-            accessibilityLabel="Søg"
-            style={({ pressed }) => [
-              styles.button,
-              !canSearch && styles.buttonDisabled,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Søg</Text>
-            )}
-          </Pressable>
-      </View>
-
-      {error && <Text style={styles.error}>{error}</Text>}
     </KeyboardAvoidingView>
   );
 }
@@ -89,19 +165,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#fff',
     alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 16,
+    paddingTop: 16,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  content: {
+    flex: 1,
     width: '100%',
     maxWidth: 600,
-    gap: 8,
-    height: "80%",
+    gap: 12,
   },
   input: {
-    flex: 1,
     height: 48,
     paddingHorizontal: 16,
     borderWidth: 1,
@@ -132,17 +205,49 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   error: {
-    marginTop: 16,
     color: '#c62828',
   },
-  footer: {
+  list: {
+    flex: 1,
+  },
+  listTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#777',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
     paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#e0e0e0',
-    backgroundColor: '#fff',
-    position: 'static',
-    bottom: 0,
-    left: 0,
-    width: '100%',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+  },
+  listStatus: {
+    marginTop: 24,
+    textAlign: 'center',
+  },
+  muted: {
+    color: '#777',
+  },
+  errorText: {
+    color: '#c62828',
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#e0e0e0',
+  },
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+  },
+  itemPressed: {
+    backgroundColor: '#f0f7f0',
+  },
+  itemText: {
+    flex: 1,
+    fontSize: 16,
+    color: '#222',
   },
 });

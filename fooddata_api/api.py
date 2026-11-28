@@ -27,6 +27,17 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         })
     return JSONResponse(status_code=500, content=content)
 
+@app.get("/list_recipes")
+def list_recipes() -> list[Recipe]:
+    return recipe_provider.fetch_all()
+
+@app.get("/fetch_recipe")
+def fetch_recipe(recipeId: int) -> RecipeIngredients:
+    return RecipeIngredients(ingredients=[
+        Ingredient(ingredientName=i.DanishName, amount=i.Quantity, units=i.Units)
+        for i in recipe_provider.fetch_ingredients(recipeId)
+    ])
+
 @app.get("/get_matches")
 def get_matches(query: str, threshold: float = 0.7, top_count: int = 5, force: bool = False):
     pairs, cleaned_pairs, db_embeddings = get_pairs_and_embeddings(force)
@@ -48,14 +59,27 @@ def extract_ingredients(url: str) -> list[Ingredient]:
     return extract_recipe_ingredients(url)
 
 @app.post("/post_recipe")
-def post_recipe(recipe: Recipe) -> list[Nutrient]:
+def post_recipe(recipe: Recipe) -> int:
+    # A recipe without an Id is new; one with an Id updates its ingredients' food links
     if recipe.Id is None:
+        recipeId = recipe_provider.create(recipe)
+    else:
         recipe_provider.update(recipe)
         recipeId = recipe.Id
-    else:
-        recipeId = recipe_provider.create(recipe)
 
     return recipeId
+
+# Grams per unit for the weight units that can be converted
+GRAMS_PER_UNIT = {
+    "mg": 0.001,
+    "g": 1, "gr": 1, "gram": 1,
+    "kg": 1000, "kilo": 1000, "kilogram": 1000,
+}
+
+def to_grams(quantity: float, units: str | None) -> float:
+    """Converts a quantity to grams; 0 for units that are not a weight (spsk., stk., ...)."""
+    unit = (units or "").strip().lower().rstrip(".")
+    return quantity * GRAMS_PER_UNIT.get(unit, 0)
 
 @app.post("/nutrients")
 def get_nutrients(recipeId: int) -> list[Nutrient]:
@@ -64,7 +88,8 @@ def get_nutrients(recipeId: int) -> list[Nutrient]:
         # Ingredients not matched to a food (only an UnknownFoodId) have no nutrition data
         if ingredient.FoodId is None:
             continue
-        amounts[ingredient.FoodId] = amounts.get(ingredient.FoodId, 0) + ingredient.Quantity
+        grams = to_grams(ingredient.Quantity, ingredient.Units)
+        amounts[ingredient.FoodId] = amounts.get(ingredient.FoodId, 0) + grams
     if not amounts:
         return []
 

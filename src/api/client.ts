@@ -1,6 +1,7 @@
 // Override with EXPO_PUBLIC_API_URL in .env when running on a device/emulator,
 // where "localhost" refers to the phone itself, not the dev machine.
-export const API_BASE_URL = 'https://fooddata-cbafdme0cactdvew.denmarkeast-01.azurewebsites.net'; //process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:5242';
+export const API_BASE_URL = 'https://fooddata-cbafdme0cactdvew.denmarkeast-01.azurewebsites.net';
+//process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:5242';
 
 export async function getJson<T>(path: string, params: Record<string, string>): Promise<T> {
   const query = Object.entries(params)

@@ -22,7 +22,7 @@ class Nutrient(BaseModel):
     NumberOfDeterminations: int
 
 class RecipeIngredient(BaseModel):
-    Id: int
+    Id: int | None = None
     Name: str
     DanishName: str
     FoodId: int | None
@@ -31,8 +31,8 @@ class RecipeIngredient(BaseModel):
     UnknownFoodId: int | None = None
 
 class Recipe(BaseModel):
-    Id: int
+    Id: int | None = None
     Name: str
     DanishName: str
-    Ingredients: list[RecipeIngredient]
+    Ingredients: list[RecipeIngredient] = []
 

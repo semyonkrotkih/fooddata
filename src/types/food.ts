@@ -9,21 +9,14 @@ export type FindFoodsResponse = {
   matches: FoodMatch[];
 };
 
-// Request item for /FoodData/FoodNutrients: food id -> amount in grams.
-export type FoodAmount = {
-  foodId: number;
-  amount: number;
-};
-
+// Item returned by /nutrients: a nutrient's total for the whole recipe.
 export type Nutrient = {
-  componentId: number;
-  name: string;
-  sortKey: number;
-  resVal: number;
-  min: number;
-  max: number;
-  median: number;
-  numberOfDeterminations: number;
+  Name: string;
+  Value: number;
+  Min: number;
+  Median: number;
+  Max: number;
+  NumberOfDeterminations: number;
 };
 
 // One saved row: the recipe ingredient and the food chosen for it (if any).

@@ -1,4 +1,4 @@
-import type { FindFoodsResponse, FoodAmount, Nutrient } from '../types/food';
+import type { FindFoodsResponse, Nutrient } from '../types/food';
 import { getJson, postJson } from './client';
 
 export function findFoods(query: string, threshold = 0.85): Promise<FindFoodsResponse> {
@@ -8,6 +8,7 @@ export function findFoods(query: string, threshold = 0.85): Promise<FindFoodsRes
   });
 }
 
-export function getFoodNutrients(foods: FoodAmount[]): Promise<Nutrient[]> {
-  return postJson<Nutrient[]>('/nutrients', foods);
+// The backend sums the nutrients of the recipe's stored ingredients.
+export function getRecipeNutrients(recipeId: number): Promise<Nutrient[]> {
+  return postJson<Nutrient[]>(`/nutrients?recipeId=${encodeURIComponent(recipeId)}`, undefined);
 }

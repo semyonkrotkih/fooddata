@@ -1,67 +1,48 @@
 import { Redirect } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { getFoodNutrients } from '../api/foodData';
-import { useRecipe, useSelections } from '../store/recipeStore';
-import type { FoodAmount, IngredientSelection, Nutrient } from '../types/food';
-
-// Convert to grams; anything that isn't a weight (spsk., tsk., stk. ...) becomes 0.
-function toGrams(amount: number | null, units: string | null): number {
-  if (amount == null || !units) return 0;
-  const unit = units.trim().toLowerCase().replace(/\.$/, '');
-  if (unit === 'g' || unit === 'gram') return amount;
-  if (unit === 'kg' || unit === 'kilo') return amount * 1000;
-  return 0;
-}
-
-function buildRequest(selections: IngredientSelection[]): FoodAmount[] {
-  // Merge duplicates so each food id appears once.
-  const totals = new Map<number, number>();
-  for (const s of selections) {
-    if (s.foodId == null) continue;
-    totals.set(s.foodId, (totals.get(s.foodId) ?? 0) + toGrams(s.amount, s.units));
-  }
-  return [...totals].map(([foodId, amount]) => ({ foodId, amount }));
-}
+import { getRecipeNutrients } from '../api/foodData';
+import { useRecipe } from '../store/recipeStore';
+import type { Nutrient } from '../types/food';
 
 const numberFormat = new Intl.NumberFormat('da-DK', { maximumFractionDigits: 2 });
 const formatNumber = (n: number | null | undefined) => (n == null ? '–' : numberFormat.format(n));
 
 export default function NutrientsScreen() {
   const recipe = useRecipe();
-  const selections = useSelections();
-  const request = useMemo(() => buildRequest(selections), [selections]);
+  const recipeId = recipe?.id ?? null;
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
+    recipeId: number;
     attempt: number;
     nutrients: Nutrient[];
     error: string | null;
   } | null>(null);
 
   useEffect(() => {
-    if (request.length === 0) return;
+    if (recipeId == null) return;
     let cancelled = false;
-    getFoodNutrients(request)
-      .then((data) => {
-        if (cancelled) return;
-        const nutrients = [...data].sort((a, b) => a.sortKey - b.sortKey);
-        setResult({ attempt, nutrients, error: null });
+    getRecipeNutrients(recipeId)
+      .then((nutrients) => {
+        // Already sorted by the API.
+        if (!cancelled) setResult({ recipeId, attempt, nutrients, error: null });
       })
       .catch((e) => {
         if (cancelled) return;
         const error = e instanceof Error ? e.message : 'Noget gik galt';
-        setResult({ attempt, nutrients: [], error });
+        setResult({ recipeId, attempt, nutrients: [], error });
       });
     return () => {
       cancelled = true;
     };
-  }, [request, attempt]);
+  }, [recipeId, attempt]);
 
-  if (!recipe) {
+  // Nutrients are calculated from a saved recipe, so one without an id can't be shown.
+  if (!recipe || recipeId == null) {
     return <Redirect href="/" />;
   }
 
-  const loading = request.length > 0 && result?.attempt !== attempt;
+  const loading = result?.recipeId !== recipeId || result.attempt !== attempt;
   const nutrients = result?.nutrients ?? [];
   const error = loading ? null : (result?.error ?? null);
 
@@ -91,11 +72,11 @@ export default function NutrientsScreen() {
     <View style={styles.container}>
       <FlatList
         data={nutrients}
-        keyExtractor={(item) => String(item.componentId)}
+        keyExtractor={(item, index) => `${index}-${item.Name}`}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <>
-            <Text style={styles.title}>{recipe.nameDanish || recipe.name}</Text>
+            <Text style={styles.title}>{recipe.name}</Text>
             <View style={styles.headerRow}>
               <Text style={[styles.headerCell, styles.colName]}>Næringsstof</Text>
               <Text style={[styles.headerCell, styles.colNum]}>Mængde</Text>
@@ -106,16 +87,16 @@ export default function NutrientsScreen() {
           </>
         }
         ListEmptyComponent={
-          <Text style={styles.empty}>Ingen næringsstoffer – vælg mindst én fødevare.</Text>
+          <Text style={styles.empty}>Ingen næringsstoffer – ingen af ingredienserne har en fødevare.</Text>
         }
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         renderItem={({ item, index }) => (
           <View style={[styles.row, index % 2 === 1 && styles.rowAlt]}>
-            <Text style={[styles.cell, styles.colName]}>{item.name}</Text>
-            <Text style={[styles.cell, styles.colNum, styles.value]}>{formatNumber(item.resVal)}</Text>
-            <Text style={[styles.cell, styles.colNum]}>{formatNumber(item.min)}</Text>
-            <Text style={[styles.cell, styles.colNum]}>{formatNumber(item.median)}</Text>
-            <Text style={[styles.cell, styles.colNum]}>{formatNumber(item.max)}</Text>
+            <Text style={[styles.cell, styles.colName]}>{item.Name}</Text>
+            <Text style={[styles.cell, styles.colNum, styles.value]}>{formatNumber(item.Value)}</Text>
+            <Text style={[styles.cell, styles.colNum]}>{formatNumber(item.Min)}</Text>
+            <Text style={[styles.cell, styles.colNum]}>{formatNumber(item.Median)}</Text>
+            <Text style={[styles.cell, styles.colNum]}>{formatNumber(item.Max)}</Text>
           </View>
         )}
       />

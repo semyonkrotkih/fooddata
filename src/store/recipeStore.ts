@@ -1,14 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import type { IngredientSelection } from '../types/food';
 import type { Recipe } from '../types/recipe';
 
 // Minimal app-wide store shared between pages.
 type State = {
   recipe: Recipe | null;
-  selections: IngredientSelection[];
 };
 
-let state: State = { recipe: null, selections: [] };
+let state: State = { recipe: null };
 const listeners = new Set<() => void>();
 
 function update(next: Partial<State>) {
@@ -24,8 +22,12 @@ function subscribe(listener: () => void) {
 }
 
 export function setRecipe(recipe: Recipe | null) {
-  // A new recipe invalidates earlier selections.
-  update({ recipe, selections: [] });
+  update({ recipe });
+}
+
+// Records the id and name a new recipe got when saved.
+export function markRecipeSaved(id: number, name: string) {
+  if (state.recipe) update({ recipe: { ...state.recipe, id, name } });
 }
 
 export function getRecipe() {
@@ -36,14 +38,3 @@ export function useRecipe() {
   return useSyncExternalStore(subscribe, getRecipe, getRecipe);
 }
 
-export function setSelections(selections: IngredientSelection[]) {
-  update({ selections });
-}
-
-export function getSelections() {
-  return state.selections;
-}
-
-export function useSelections() {
-  return useSyncExternalStore(subscribe, getSelections, getSelections);
-}
