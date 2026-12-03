@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, RecipeIngredients
+from fooddata_api.config import ANTHROPIC_API_KEY
 from modules.food_matcher import get_pairs_and_embeddings, match_food
 from modules.nutrition_calculator import calculate
 from modules import recipe_provider
@@ -53,6 +54,11 @@ def get_matches(query: str, threshold: float = 0.7, top_count: int = 5, force: b
 
 @app.get("/extract_ingredients")
 def extract_ingredients(url: str) -> list[Ingredient]:
+    if ANTHROPIC_API_KEY is None:
+        raise HTTPException(status_code=500, detail="Claude API key is not set. Keyvault URL:  " + os.environ["KEY_VAULT_URL"])
+    else:
+        raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY is not None. Keyvault URL:  " + os.environ["KEY_VAULT_URL"])
+    
     if not url.startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="URL must start with http:// or https://")
 
