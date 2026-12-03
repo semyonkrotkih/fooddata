@@ -92,8 +92,8 @@ def create(recipe: Recipe) -> int:
 
         if recipe.Ingredients:
             cursor.executemany(ingredient_sql, [
-                (i.Name, i.DanishName, i.FoodId if i.FoodId is not None else i.UnknownFoodId, i.UnknownFoodId, recipe_id, i.Quantity, i.Units)
-                for i in recipe.Ingredients if i.Quantities is not None and i.Units is not None
+                (i.Name, i.DanishName, i.FoodId, i.UnknownFoodId, recipe_id, i.Quantity, i.Units)
+                for i in recipe.Ingredients if i.Quantity is not None and i.Units is not None
             ])
 
     return recipe_id
