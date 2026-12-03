@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, RecipeIngredients
-from fooddata_api.config import ANTHROPIC_API_KEY
+from config import ANTHROPIC_API_KEY
 from modules.food_matcher import get_pairs_and_embeddings, match_food
 from modules.nutrition_calculator import calculate
 from modules import recipe_provider
