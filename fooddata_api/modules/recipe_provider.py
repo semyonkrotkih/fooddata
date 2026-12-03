@@ -14,6 +14,8 @@ from modules import food_provider
 
 
 def extract_ingredients(url: str, apiKey: str) -> list[Ingredient]:
+
+    raise HTTPException(status_code=500, detail="Claude API key is not set. API KEY:  " + apiKey)
     if apiKey is None or apiKey.strip() == "":
         raise HTTPException(status_code=500, detail="Claude API key is not set. Keyvault URL:  " + os.environ["KEY_VAULT_URL"])
     try:
