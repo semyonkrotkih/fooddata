@@ -15,9 +15,6 @@ from modules import food_provider
 
 def extract_ingredients(url: str, apiKey: str) -> list[Ingredient]:
 
-    raise HTTPException(status_code=500, detail="Claude API key is not set. API KEY:  " + apiKey)
-    if apiKey is None or apiKey.strip() == "":
-        raise HTTPException(status_code=500, detail="Claude API key is not set. Keyvault URL:  " + os.environ["KEY_VAULT_URL"])
     try:
         page = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
         page.raise_for_status()
@@ -27,9 +24,6 @@ def extract_ingredients(url: str, apiKey: str) -> list[Ingredient]:
     claude = anthropic.Anthropic(api_key=apiKey)
     # Scripts and styles carry no recipe content and can be most of the page's tokens
     html = re.sub(r"<(script|style|svg)\b[^>]*>.*?</\1>", "", page.text, flags=re.DOTALL | re.IGNORECASE)
-
-    if claude.api_key is None:
-        raise HTTPException(status_code=500, detail="Claude API key is not set. Keyvault URL:  " + os.environ["KEY_VAULT_URL"])
 
     response = claude.beta.messages.parse(
         model="claude-opus-5-5",
