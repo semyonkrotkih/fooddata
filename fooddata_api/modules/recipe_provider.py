@@ -1,3 +1,5 @@
+import os
+
 import pyodbc
 import re
 import anthropic
@@ -20,6 +22,9 @@ def extract_ingredients(url: str) -> list[Ingredient]:
 
     # Scripts and styles carry no recipe content and can be most of the page's tokens
     html = re.sub(r"<(script|style|svg)\b[^>]*>.*?</\1>", "", page.text, flags=re.DOTALL | re.IGNORECASE)
+
+    if claude.api_key is None:
+        raise HTTPException(status_code=500, detail="Claude API key is not set. Keyvault URL:  " + os.environ["KEY_VAULT_URL"])
 
     response = claude.beta.messages.parse(
         model="claude-opus-5-5",
