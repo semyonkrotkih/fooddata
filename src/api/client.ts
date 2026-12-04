@@ -3,11 +3,15 @@
 export const API_BASE_URL = 'https://fooddata-cbafdme0cactdvew.denmarkeast-01.azurewebsites.net';
 //process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:5242';
 
-export async function getJson<T>(path: string, params: Record<string, string>): Promise<T> {
+export async function getJson<T>(
+  path: string,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<T> {
   const query = Object.entries(params)
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
     .join('&');
-  const response = await fetch(`${API_BASE_URL}${path}?${query}`);
+  const response = await fetch(`${API_BASE_URL}${path}?${query}`, { signal });
 
   if (!response.ok) {
     throw new Error(`Request failed (${response.status})`);

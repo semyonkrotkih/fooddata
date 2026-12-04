@@ -1,22 +1,44 @@
-import type { Ingredient, RecipeInput, RecipeSummary } from '../types/recipe';
+import type {
+  Ingredient,
+  RecipeInput,
+  RecipeItem,
+  RecipeSummary,
+  SavedRecipeIngredient,
+} from '../types/recipe';
 import { getJson, postJson } from './client';
 
-export function readRecipe(url: string): Promise<Ingredient[]> {
-  return getJson<Ingredient[]>('/extract_ingredients', { url });
+export async function readRecipe(url: string): Promise<RecipeItem[]> {
+  const ingredients = await getJson<Ingredient[]>('/extract_ingredients', { url });
+  return ingredients.map((i) => ({
+    id: null,
+    ingredientName: i.ingredientName,
+    amount: i.amount,
+    units: i.units,
+    nameDanish: null,
+    foodId: null,
+  }));
 }
 
 export function listRecipes(): Promise<RecipeSummary[]> {
   return getJson<RecipeSummary[]>('/list_recipes', {});
 }
 
-export async function fetchRecipe(recipeId: number): Promise<Ingredient[]> {
-  const res = await getJson<{ ingredients: Ingredient[] }>('/fetch_recipe', {
+export async function fetchRecipe(recipeId: number): Promise<RecipeItem[]> {
+  const res = await getJson<{ ingredients: SavedRecipeIngredient[] }>('/fetch_recipe', {
     recipeId: String(recipeId),
   });
-  return res.ingredients;
+  return res.ingredients.map((i) => ({
+    id: i.Id,
+    ingredientName: i.Name,
+    amount: i.Quantity,
+    units: i.Units,
+    nameDanish: i.DanishName,
+    foodId: i.FoodId,
+  }));
 }
 
-// Returns the id of the created (or updated) recipe.
+// Creates the recipe when Id is null, otherwise updates its ingredients (matched by Id).
+// Returns the recipe's id.
 export function postRecipe(recipe: RecipeInput): Promise<number> {
   return postJson<number>('/post_recipe', recipe);
 }

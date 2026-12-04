@@ -11,23 +11,79 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { findFoods } from '../api/foodData';
-import { postRecipe } from '../api/recipe';
-import { FoodDropdown } from '../components/FoodDropdown';
+import { fetchRecipe, postRecipe } from '../api/recipe';
+import { IngredientEditModal } from '../components/IngredientEditModal';
 import { markRecipeSaved, useRecipe } from '../store/recipeStore';
-import type { FoodMatch, IngredientSelection } from '../types/food';
-import type { Ingredient, RecipeInput } from '../types/recipe';
+import { UNITS, type IngredientEdit } from '../types/food';
+import type { RecipeInput, RecipeItem } from '../types/recipe';
 
-type RowState = {
+type RowState = IngredientEdit & {
   loading: boolean;
   error: string | null;
-  matches: FoodMatch[];
-  selectedId: number | null;
 };
 
-function formatAmount(item: Ingredient) {
-  if (item.amount == null) return item.units ?? '';
-  const amount = String(item.amount).replace('.', ',');
-  return item.units ? `${amount} ${item.units}` : amount;
+// Spellings the recipe extractor may return for the units the user can pick.
+const UNIT_ALIASES: Record<string, string> = {
+  gr: 'g',
+  gram: 'g',
+  milligram: 'mg',
+  kilo: 'kg',
+  kilogram: 'kg',
+  teske: 'tsk',
+  teskefuld: 'tsk',
+  spiseske: 'spsk',
+  spiseskefuld: 'spsk',
+  stykke: 'stk',
+  stk: 'stk',
+  skefuld: 'spsk',
+};
+
+// Maps an extracted unit onto one of UNITS; null when it isn't one of them.
+function normalizeUnit(units: string | null): string | null {
+  const unit = (units ?? '').trim().toLowerCase().replace(/\.$/, '');
+  if ((UNITS as readonly string[]).includes(unit)) return unit;
+  return UNIT_ALIASES[unit] ?? null;
+}
+
+function formatAmount(quantity: number | null, unit: string | null) {
+  if (quantity == null) return unit ?? '';
+  const amount = String(quantity).replace('.', ',');
+  return unit ? `${amount} ${unit}` : amount;
+}
+
+function initialRow(item: RecipeItem, isSaved: boolean): RowState {
+  // A stored ingredient keeps what was saved; a new one waits for its first match.
+  if (isSaved) {
+    return {
+      loading: false,
+      error: null,
+      nameDanish: item.nameDanish ?? '',
+      foodId: item.foodId,
+      quantity: item.amount,
+      unit: item.units || null,
+    };
+  }
+  return {
+    loading: true,
+    error: null,
+    nameDanish: '',
+    foodId: null,
+    quantity: item.amount,
+    unit: normalizeUnit(item.units),
+  };
+}
+
+function missingFields(row: RowState) {
+  return {
+    name: row.nameDanish.trim() === '',
+    quantity: row.quantity == null,
+    unit: !row.unit,
+  };
+}
+
+function isComplete(row: RowState) {
+  const missing = missingFields(row);
+  return !missing.name && !missing.quantity && !missing.unit;
 }
 
 export default function IngredientsScreen() {
@@ -38,26 +94,35 @@ export default function IngredientsScreen() {
   // A recipe opened from the saved list already has its foods; don't look up matches for it.
   const isSaved = recipe?.id != null;
   const [rows, setRows] = useState<RowState[]>(() =>
-    ingredients.map(() => ({ loading: !isSaved, error: null, matches: [], selectedId: null })),
+    ingredients.map((item) => initialRow(item, isSaved)),
   );
+  // Whether a saved recipe has edits that are not stored yet.
+  const [dirty, setDirty] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  // Missing fields are only marked red after the user has tried to save.
+  const [showErrors, setShowErrors] = useState(false);
   const [name, setName] = useState(recipe?.name ?? '');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  function updateRow(index: number, patch: Partial<RowState>) {
+    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
 
   useEffect(() => {
     if (isSaved) return;
     let cancelled = false;
 
     ingredients.forEach((item, index) => {
-      findFoods(item.ingredientName)
+      // Only the best match is needed; the user can search for others in the edit dialog.
+      findFoods(item.ingredientName, { topCount: 1 })
         .then((res) => {
           if (cancelled) return;
-          // Matches are pre-sorted by the API; pick the best one by default.
-          const matches = [...res.matches].sort((a, b) => b.score - a.score);
+          const best = [...res.matches].sort((a, b) => b.score - a.score)[0];
           updateRow(index, {
             loading: false,
-            matches,
-            selectedId: matches[0]?.food_id ?? null,
+            nameDanish: best?.food_name ?? '',
+            foodId: best?.food_id ?? null,
           });
         })
         .catch((e) => {
@@ -76,10 +141,6 @@ export default function IngredientsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe]);
 
-  function updateRow(index: number, patch: Partial<RowState>) {
-    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
-  }
-
   if (!recipe) {
     return <Redirect href="/" />;
   }
@@ -87,40 +148,46 @@ export default function IngredientsScreen() {
   const stillLoading = rows.some((r) => r.loading);
   const trimmedName = name.trim();
   const disabled = stillLoading || saving || (!isSaved && trimmedName.length === 0);
+  const editingRow = editingIndex != null ? rows[editingIndex] : undefined;
 
   async function handleSubmit() {
     if (!recipe || disabled) return;
-    const selections: IngredientSelection[] = ingredients.map((item, index) => {
-      const row = rows[index];
-      const food = row?.matches.find((m) => m.food_id === row.selectedId) ?? null;
-      return {
-        ingredient: item.ingredientName,
-        amount: item.amount,
-        units: item.units,
-        foodId: food?.food_id ?? null,
-        foodName: food?.food_name ?? null,
-      };
-    });
 
-    // Only a recipe extracted from a URL is new; a saved one is already stored.
-    if (!isSaved) {
+    // A saved recipe without edits only needs to show its nutrients.
+    if (!isSaved || dirty) {
+      if (!rows.every(isComplete)) {
+        setShowErrors(true);
+        setSaveError('Udfyld fødevare, mængde og enhed for de markerede ingredienser');
+        return;
+      }
+
+      const recipeName = isSaved ? recipe.name : trimmedName;
       const input: RecipeInput = {
-        Id: null,
-        Name: trimmedName,
-        DanishName: trimmedName,
-        Ingredients: selections.map((s) => ({
-          Id: null,
-          Name: s.ingredient,
-          DanishName: s.ingredient,
-          FoodId: s.foodId,
-          Quantity: s.amount ?? 0,
-          Units: s.units ?? '',
-        })),
+        Id: recipe.id,
+        Name: recipeName,
+        DanishName: recipeName,
+        Ingredients: ingredients.map((item, index) => {
+          const row = rows[index];
+          return {
+            Id: item.id,
+            Name: item.ingredientName,
+            DanishName: row.nameDanish.trim(),
+            FoodId: row.foodId,
+            Quantity: row.quantity ?? 0,
+            Units: row.unit ?? '',
+          };
+        }),
       };
       setSaving(true);
       setSaveError(null);
       try {
-        markRecipeSaved(await postRecipe(input), trimmedName);
+        const id = await postRecipe(input);
+        // Reload the stored rows so later edits can update them by their Id.
+        const stored = await fetchRecipe(id);
+        markRecipeSaved(id, recipeName, stored);
+        setRows(stored.map((item) => initialRow(item, true)));
+        setDirty(false);
+        setShowErrors(false);
       } catch (e) {
         setSaveError(e instanceof Error ? e.message : 'Noget gik galt');
         return;
@@ -132,12 +199,22 @@ export default function IngredientsScreen() {
     router.push('/nutrients');
   }
 
+  function handleEditSave(value: IngredientEdit) {
+    if (editingIndex == null) return;
+    const next = rows.map((row, i) => (i === editingIndex ? { ...row, ...value, error: null } : row));
+    setRows(next);
+    setDirty(true);
+    setEditingIndex(null);
+    if (next.every(isComplete)) setSaveError(null);
+  }
+
   return (
     <View style={styles.container}>
       <FlatList
         data={ingredients}
         keyExtractor={(_, index) => String(index)}
         contentContainerStyle={styles.list}
+        extraData={rows}
         ListHeaderComponent={
           <>
             {isSaved ? (
@@ -163,25 +240,54 @@ export default function IngredientsScreen() {
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         renderItem={({ item, index }) => {
           const row = rows[index];
+          if (!row) return null;
+          const missing = missingFields(row);
+          const invalid = showErrors && !isComplete(row);
           return (
-            <View style={styles.row}>
+            <View style={[styles.row, invalid && styles.rowInvalid]}>
               <Text style={[styles.cell, styles.colName]}>{item.ingredientName}</Text>
-              <View style={styles.colFood}>
-                {isSaved ? (
-                  <Text style={styles.cell}>{item.ingredientName}</Text>
+              <View style={[styles.colFood, styles.foodCell]}>
+                {row.loading ? (
+                  <ActivityIndicator size="small" color="#2e7d32" />
                 ) : (
-                  <FoodDropdown
-                    ingredient={item.ingredientName}
-                    matches={row?.matches ?? []}
-                    selectedId={row?.selectedId ?? null}
-                    loading={row?.loading}
-                    error={row?.error}
-                    onSelect={(foodId) => updateRow(index, { selectedId: foodId })}
-                  />
+                  <Text
+                    style={[
+                      styles.cell,
+                      styles.foodText,
+                      !row.nameDanish && styles.muted,
+                      showErrors && missing.name && styles.invalidText,
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {row.error ? 'Fejl' : row.nameDanish || 'Ingen match'}
+                  </Text>
                 )}
+                <Pressable
+                  onPress={() => setEditingIndex(index)}
+                  disabled={row.loading || saving}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Opdater ${item.ingredientName}`}
+                  hitSlop={6}
+                  style={({ pressed }) => [
+                    styles.updateButton,
+                    pressed && styles.updatePressed,
+                    (row.loading || saving) && styles.updateDisabled,
+                  ]}
+                >
+                  <Text style={styles.updateText}>Opdater</Text>
+                </Pressable>
               </View>
-              <Text style={[styles.cell, styles.colAmount, styles.right, styles.amount]}>
-                {formatAmount(item)}
+              <Text
+                style={[
+                  styles.cell,
+                  styles.colAmount,
+                  styles.right,
+                  styles.amount,
+                  showErrors && (missing.quantity || missing.unit) && styles.invalidText,
+                ]}
+              >
+                {formatAmount(row.quantity, row.unit) ||
+                  (showErrors && (missing.quantity || missing.unit) ? 'Mangler' : '')}
               </Text>
             </View>
           );
@@ -207,6 +313,16 @@ export default function IngredientsScreen() {
           )}
         </Pressable>
       </View>
+
+      {editingIndex != null && editingRow && (
+        <IngredientEditModal
+          key={editingIndex}
+          ingredient={ingredients[editingIndex].ingredientName}
+          value={editingRow}
+          onSave={handleEditSave}
+          onCancel={() => setEditingIndex(null)}
+        />
+      )}
     </View>
   );
 }
@@ -258,6 +374,47 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingVertical: 10,
+  },
+  rowInvalid: {
+    backgroundColor: '#fdecea',
+    marginHorizontal: -8,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: '#c62828',
+  },
+  foodCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  foodText: {
+    flex: 1,
+  },
+  muted: {
+    color: '#999',
+  },
+  invalidText: {
+    color: '#c62828',
+    fontWeight: '600',
+  },
+  updateButton: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#2e7d32',
+  },
+  updatePressed: {
+    backgroundColor: '#f0f7f0',
+  },
+  updateDisabled: {
+    opacity: 0.4,
+  },
+  updateText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#2e7d32',
   },
   separator: {
     height: StyleSheet.hairlineWidth,

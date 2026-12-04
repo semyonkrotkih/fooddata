@@ -60,6 +60,7 @@ def fetch_ingredients(id: int) -> list[RecipeIngredient]:
             SELECT Id, Name, NameDanish, FoodId, Quantity, Units
             FROM [dbo].[RecipeIngredients]
             WHERE RecipeId = '{id}'
+            ORDER BY Id
         """
     with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
         rows = conn.cursor().execute(sql).fetchall()
@@ -100,14 +101,14 @@ def create(recipe: Recipe) -> int:
 
 
 def update(recipe: Recipe) -> bool:
-    """Updates the food link of each of the recipe's ingredients.
+    """Updates the Danish name, quantity, units and food link of each of the recipe's ingredients.
 
     An ingredient with a FoodId is linked to that food. One without is linked to the
     unknown food with its Danish name, which is created if it does not exist yet.
     """
     sql = """
             UPDATE [dbo].[RecipeIngredients]
-            SET [FoodId] = ?, [UnknownFoodId] = ?
+            SET [FoodId] = ?, [UnknownFoodId] = ?, [NameDanish] = ?, [Quantity] = ?, [Units] = ?
             WHERE [Id] = ? AND [RecipeId] = ?
         """
 
@@ -122,6 +123,7 @@ def update(recipe: Recipe) -> bool:
                 ingredient.UnknownFoodId = food_provider.get_or_create_unknown(ingredient.DanishName, cursor)
 
             updated += cursor.execute(sql, ingredient.FoodId, ingredient.UnknownFoodId,
+                                      ingredient.DanishName, ingredient.Quantity, ingredient.Units,
                                       ingredient.Id, recipe.Id).rowcount
 
     return updated == len(recipe.Ingredients)

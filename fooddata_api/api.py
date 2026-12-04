@@ -3,7 +3,7 @@ import traceback
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, RecipeIngredients
+from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, SavedRecipeIngredients
 from config import ANTHROPIC_API_KEY
 from modules.food_matcher import get_pairs_and_embeddings, match_food
 from modules.nutrition_calculator import calculate
@@ -33,11 +33,9 @@ def list_recipes() -> list[Recipe]:
     return recipe_provider.fetch_all()
 
 @app.get("/fetch_recipe")
-def fetch_recipe(recipeId: int) -> RecipeIngredients:
-    return RecipeIngredients(ingredients=[
-        Ingredient(ingredientName=i.DanishName, amount=i.Quantity, units=i.Units)
-        for i in recipe_provider.fetch_ingredients(recipeId)
-    ])
+def fetch_recipe(recipeId: int) -> SavedRecipeIngredients:
+    # Full rows (with Id and FoodId) so the app can edit and post them back
+    return SavedRecipeIngredients(ingredients=recipe_provider.fetch_ingredients(recipeId))
 
 @app.get("/get_matches")
 def get_matches(query: str, threshold: float = 0.7, top_count: int = 5, force: bool = False):
@@ -62,7 +60,7 @@ def extract_ingredients(url: str) -> list[Ingredient]:
 
 @app.post("/post_recipe")
 def post_recipe(recipe: Recipe) -> int:
-    # A recipe without an Id is new; one with an Id updates its ingredients' food links
+    # A recipe without an Id is new; one with an Id updates its ingredients
     if recipe.Id is None:
         recipeId = recipe_provider.create(recipe)
     else:

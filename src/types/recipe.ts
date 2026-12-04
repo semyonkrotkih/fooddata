@@ -29,9 +29,23 @@ export type RecipeInput = {
   Ingredients: RecipeIngredientInput[];
 };
 
+// Item of /fetch_recipe: a stored recipe ingredient.
+export type SavedRecipeIngredient = RecipeIngredientInput & { Id: number };
+
+// An ingredient shown in the app. For one just extracted from a URL, id, nameDanish
+// and foodId are null until the recipe is saved.
+export type RecipeItem = {
+  id: number | null;
+  ingredientName: string;
+  amount: number | null;
+  units: string | null;
+  nameDanish: string | null;
+  foodId: number | null;
+};
+
 // The recipe shown in the app: either a saved one (id set) or one just extracted from a URL.
 export type Recipe = {
   id: number | null;
   name: string;
-  ingredients: Ingredient[];
+  ingredients: RecipeItem[];
 };

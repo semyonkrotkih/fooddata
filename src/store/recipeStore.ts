@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Recipe } from '../types/recipe';
+import type { Recipe, RecipeItem } from '../types/recipe';
 
 // Minimal app-wide store shared between pages.
 type State = {
@@ -25,9 +25,9 @@ export function setRecipe(recipe: Recipe | null) {
   update({ recipe });
 }
 
-// Records the id and name a new recipe got when saved.
-export function markRecipeSaved(id: number, name: string) {
-  if (state.recipe) update({ recipe: { ...state.recipe, id, name } });
+// Records the recipe as stored: its id, name and ingredients as the backend returned them.
+export function markRecipeSaved(id: number, name: string, ingredients: RecipeItem[]) {
+  if (state.recipe) update({ recipe: { ...state.recipe, id, name, ingredients } });
 }
 
 export function getRecipe() {

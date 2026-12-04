@@ -30,6 +30,9 @@ class RecipeIngredient(BaseModel):
     Units: str
     UnknownFoodId: int | None = None
 
+class SavedRecipeIngredients(BaseModel):
+    ingredients: list[RecipeIngredient]
+
 class Recipe(BaseModel):
     Id: int | None = None
     Name: str

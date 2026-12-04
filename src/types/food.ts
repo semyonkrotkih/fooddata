@@ -19,11 +19,14 @@ export type Nutrient = {
   NumberOfDeterminations: number;
 };
 
-// One saved row: the recipe ingredient and the food chosen for it (if any).
-export type IngredientSelection = {
-  ingredient: string;
-  amount: number | null;
-  units: string | null;
+// Units the user can pick for an ingredient.
+export const UNITS = ['g', 'mg', 'kg', 'tsk', 'spsk', 'stk'] as const;
+
+// The user's choice for one recipe ingredient. Every field may be empty while editing.
+// foodId is null when the name doesn't match a known food (a user-typed food).
+export type IngredientEdit = {
+  nameDanish: string;
   foodId: number | null;
-  foodName: string | null;
+  quantity: number | null;
+  unit: string | null;
 };
