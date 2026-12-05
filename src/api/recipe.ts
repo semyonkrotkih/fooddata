@@ -1,5 +1,6 @@
 import type {
   Ingredient,
+  RecipeFact,
   RecipeInput,
   RecipeItem,
   RecipeSummary,
@@ -21,6 +22,10 @@ export async function readRecipe(url: string): Promise<RecipeItem[]> {
 
 export function listRecipes(): Promise<RecipeSummary[]> {
   return getJson<RecipeSummary[]>('/list_recipes', {});
+}
+
+export function getRecipeFacts(recipeId: number): Promise<RecipeFact[]> {
+  return getJson<RecipeFact[]>('/get_recipe_facts', { recipeId: String(recipeId) });
 }
 
 export async function fetchRecipe(recipeId: number): Promise<RecipeItem[]> {

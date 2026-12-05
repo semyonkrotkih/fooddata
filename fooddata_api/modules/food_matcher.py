@@ -44,8 +44,8 @@ def load_foods_from_db() -> list[FoodData]:
         rows = conn.cursor().execute("SELECT [Id], [NameDanish] FROM [dbo].[Foods]").fetchall()
     return [FoodData(key=row.Id, value=row.NameDanish) for row in rows if row.NameDanish]
 
-def get_pairs_and_embeddings(force: bool = False):
-    if _pairs_cache["pairs"] is not None and not force:
+def get_pairs_and_embeddings():
+    if _pairs_cache["pairs"] is not None:
         return _pairs_cache["pairs"], _pairs_cache["cleaned_pairs"], _pairs_cache["db_embeddings"]
 
     pairs = load_foods_from_db()
@@ -64,7 +64,7 @@ def match_food(cleaned_pairs: list[FoodData], db_embeddings, query: str, thresho
     # Fast dot-product similarity (works for tens of thousands of rows in < 5ms)
     scores = util.cos_sim(query_emb, db_embeddings)[0]
     k = min(top_count, scores.shape[0])
-    top_scores, top_indices = torch.topk(scores, k)
+    top_scores, top_indices = torch.set_num_threads(1).topk(scores, k)
 
     matches = [
         (cleaned_pairs[idx.item()].key, score.item(), idx.item())
@@ -72,3 +72,8 @@ def match_food(cleaned_pairs: list[FoodData], db_embeddings, query: str, thresho
         if score.item() >= threshold
     ]
     return matches, cleaned_q
+
+def reset_pairs_cache():
+    _pairs_cache["pairs"] = None
+    _pairs_cache["cleaned_pairs"] = None
+    _pairs_cache["db_embeddings"] = None

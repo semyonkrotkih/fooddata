@@ -3,10 +3,10 @@ import traceback
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, SavedRecipeIngredients
+from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, RecipeFact, SavedRecipeIngredients
 from config import ANTHROPIC_API_KEY
 from modules.food_matcher import get_pairs_and_embeddings, match_food
-from modules.nutrition_calculator import calculate
+from modules.nutrition_calculator import calculate, to_grams
 from modules import recipe_provider
 from modules.recipe_provider import extract_ingredients as extract_recipe_ingredients
 
@@ -38,8 +38,8 @@ def fetch_recipe(recipeId: int) -> SavedRecipeIngredients:
     return SavedRecipeIngredients(ingredients=recipe_provider.fetch_ingredients(recipeId))
 
 @app.get("/get_matches")
-def get_matches(query: str, threshold: float = 0.7, top_count: int = 5, force: bool = False):
-    pairs, cleaned_pairs, db_embeddings = get_pairs_and_embeddings(force)
+def get_matches(query: str, threshold: float = 0.7, top_count: int = 5):
+    pairs, cleaned_pairs, db_embeddings = get_pairs_and_embeddings()
     matches, cleaned_query = match_food(cleaned_pairs, db_embeddings, query, threshold, top_count)
     return {
         "cleaned_query": cleaned_query,
@@ -69,17 +69,9 @@ def post_recipe(recipe: Recipe) -> int:
 
     return recipeId
 
-# Grams per unit for the weight units that can be converted
-GRAMS_PER_UNIT = {
-    "mg": 0.001,
-    "g": 1, "gr": 1, "gram": 1,
-    "kg": 1000, "kilo": 1000, "kilogram": 1000,
-}
-
-def to_grams(quantity: float, units: str | None) -> float:
-    """Converts a quantity to grams; 0 for units that are not a weight (spsk., stk., ...)."""
-    unit = (units or "").strip().lower().rstrip(".")
-    return quantity * GRAMS_PER_UNIT.get(unit, 0)
+@app.get("/get_recipe_facts")
+def get_recipe_facts(recipeId: int) -> list[RecipeFact]:
+    return recipe_provider.get_recipe_facts(recipeId)
 
 @app.post("/nutrients")
 def get_nutrients(recipeId: int) -> list[Nutrient]:

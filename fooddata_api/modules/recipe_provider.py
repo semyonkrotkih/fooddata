@@ -7,10 +7,10 @@ import anthropic
 from fastapi import HTTPException
 import requests
 
-from contracts.fooddata_contracts import Ingredient, Recipe, RecipeIngredient, RecipeIngredients
+from contracts.fooddata_contracts import RECIPE_FACTS, Ingredient, Recipe, RecipeFact, RecipeIngredient, RecipeIngredients
 from config import SQL_CONNECTION_STRING
 from modules import food_provider
-
+from modules.nutrition_calculator import to_grams
 
 
 def extract_ingredients(url: str, apiKey: str) -> list[Ingredient]:
@@ -97,6 +97,8 @@ def create(recipe: Recipe) -> int:
                 for i in recipe.Ingredients if i.Quantity is not None and i.Units is not None
             ])
 
+        insert_or_update_recipe_facts(recipe_id, cursor)
+
     return recipe_id
 
 
@@ -119,6 +121,7 @@ def update(recipe: Recipe) -> bool:
         for ingredient in recipe.Ingredients:
             if ingredient.FoodId is not None:
                 ingredient.UnknownFoodId = None
+                
             else:
                 ingredient.UnknownFoodId = food_provider.get_or_create_unknown(ingredient.DanishName, cursor)
 
@@ -126,4 +129,84 @@ def update(recipe: Recipe) -> bool:
                                       ingredient.DanishName, ingredient.Quantity, ingredient.Units,
                                       ingredient.Id, recipe.Id).rowcount
 
+        insert_or_update_recipe_facts(recipe.Id, cursor)
+
     return updated == len(recipe.Ingredients)
+
+def calculate_recipe_facts(recipeId: int, cursor: pyodbc.Cursor) -> dict[int, float]:
+    """Sums each RECIPE_FACTS component over all of the recipe's ingredients.
+
+    FoodComponents values are per 100 g, so each ingredient contributes
+    ResVal * grams / 100. Ingredients without a FoodId, or whose units are not a
+    weight, contribute nothing. Runs on the caller's cursor so it sees rows
+    written earlier in the same transaction.
+    """
+    ingredient_sql = """
+            SELECT [FoodId], [Quantity], [Units]
+            FROM [dbo].[RecipeIngredients]
+            WHERE [RecipeId] = ? AND [FoodId] IS NOT NULL
+        """
+    grams: dict[int, float] = {}
+    for row in cursor.execute(ingredient_sql, recipeId).fetchall():
+        grams[row.FoodId] = grams.get(row.FoodId, 0) + to_grams(float(row.Quantity or 0), row.Units)
+
+    component_ids = [component_id for component_id, _ in RECIPE_FACTS.values()]
+    totals = {component_id: 0.0 for component_id in component_ids}
+    food_ids = [food_id for food_id, amount in grams.items() if amount > 0]
+    if not food_ids:
+        return totals
+
+    component_sql = f"""
+            SELECT [FoodId], [ComponentId], [ResVal]
+            FROM [dbo].[FoodComponents]
+            WHERE [FoodId] IN ({",".join("?" * len(food_ids))})
+              AND [ComponentId] IN ({",".join("?" * len(component_ids))})
+        """
+    for row in cursor.execute(component_sql, *food_ids, *component_ids).fetchall():
+        totals[row.ComponentId] += float(row.ResVal) * grams[row.FoodId] / 100
+
+    return totals
+
+
+def insert_or_update_recipe_facts(recipeId: int, cursor: pyodbc.Cursor) -> int:
+    """Calculates the recipe's facts (energy, protein, fat, carbohydrates) and stores them in RecipeFacts.
+
+    Each quantity is the sum of that component over all of the recipe's ingredients.
+    If a fact with the same name already exists for the recipe, it is updated; otherwise, it is inserted.
+    Returns the number of facts written.
+    """
+    sql = """
+            MERGE [dbo].[RecipeFacts] AS target
+            USING (VALUES (?, ?, ?, ?, ?)) AS source ([RecipeId], [ComponentId], [FactName], [Quantity], [Units])
+            ON target.[RecipeId] = source.[RecipeId] AND target.[FactName] = source.[FactName]
+            WHEN MATCHED THEN
+                UPDATE SET target.[ComponentId] = source.[ComponentId],
+                           target.[Quantity] = source.[Quantity], target.[Units] = source.[Units]
+            WHEN NOT MATCHED THEN
+                INSERT ([RecipeId], [ComponentId], [FactName], [Quantity], [Units])
+                VALUES (source.[RecipeId], source.[ComponentId], source.[FactName], source.[Quantity], source.[Units]);
+        """
+
+    totals = calculate_recipe_facts(recipeId, cursor)
+    written = 0
+    for fact_name, (component_id, units) in RECIPE_FACTS.items():
+        # RecipeFacts.Quantity is an int column
+        written += cursor.execute(sql, recipeId, component_id, fact_name,
+                                  round(totals[component_id]), units).rowcount
+    return written
+
+
+def get_recipe_facts(recipeId: int) -> list[RecipeFact]:
+    """Returns the stored facts of the recipe, in the order of RECIPE_FACTS."""
+    sql = """
+            SELECT [FactName], [Quantity], [Units]
+            FROM [dbo].[RecipeFacts]
+            WHERE [RecipeId] = ?
+        """
+    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+        rows = conn.cursor().execute(sql, recipeId).fetchall()
+
+    order = list(RECIPE_FACTS)
+    facts = [RecipeFact(FactName=row.FactName, Quantity=row.Quantity, Units=row.Units) for row in rows]
+    return sorted(facts, key=lambda f: order.index(f.FactName) if f.FactName in order else len(order))
+

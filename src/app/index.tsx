@@ -11,9 +11,27 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { fetchRecipe, listRecipes, readRecipe } from '../api/recipe';
+import { fetchRecipe, getRecipeFacts, listRecipes, readRecipe } from '../api/recipe';
 import { setRecipe } from '../store/recipeStore';
-import type { RecipeSummary } from '../types/recipe';
+import type { RecipeFact, RecipeSummary } from '../types/recipe';
+
+const FACT_LABELS: Record<string, string> = {
+  energy: '',
+  protein: 'Protein',
+  fat: 'Fedt',
+  carbohydrates: 'Kulhydrater',
+};
+
+// e.g. "1593 kcal · Protein 35 g · Fedt 12 g · Kulhydrater 309 g"
+function formatFacts(facts: RecipeFact[]): string {
+  return facts
+    .filter((f) => f.Quantity != null)
+    .map((f) => {
+      const label = FACT_LABELS[f.FactName] ?? f.FactName;
+      return `${label ? `${label} ` : ''}${f.Quantity} ${f.Units}`;
+    })
+    .join(' · ');
+}
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Noget gik galt');
 
@@ -27,6 +45,7 @@ export default function SearchScreen() {
   const [recipesLoading, setRecipesLoading] = useState(true);
   const [recipesError, setRecipesError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<number | null>(null);
+  const [facts, setFacts] = useState<Record<number, RecipeFact[]>>({});
 
   const busy = loading || openingId != null;
   const canSearch = url.trim().length > 0 && !busy;
@@ -39,7 +58,17 @@ export default function SearchScreen() {
       setRecipesError(null);
       listRecipes()
         .then((data) => {
-          if (!cancelled) setRecipes(data);
+          if (cancelled) return;
+          setRecipes(data);
+          // Facts load per recipe; each row shows its facts as soon as they arrive.
+          // A recipe whose facts fail to load is simply shown without them.
+          data.forEach((recipe) => {
+            getRecipeFacts(recipe.Id)
+              .then((recipeFacts) => {
+                if (!cancelled) setFacts((prev) => ({ ...prev, [recipe.Id]: recipeFacts }));
+              })
+              .catch(() => {});
+          });
         })
         .catch((e) => {
           if (!cancelled) setRecipesError(errorMessage(e));
@@ -148,9 +177,16 @@ export default function SearchScreen() {
               accessibilityRole="button"
               style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
             >
-              <Text style={styles.itemText} numberOfLines={2}>
-                {item.DanishName}
-              </Text>
+              <View style={styles.itemBody}>
+                <Text style={styles.itemText} numberOfLines={2}>
+                  {item.DanishName}
+                </Text>
+                {facts[item.Id]?.length ? (
+                  <Text style={styles.itemFacts} numberOfLines={1}>
+                    {formatFacts(facts[item.Id])}
+                  </Text>
+                ) : null}
+              </View>
               {openingId === item.Id && <ActivityIndicator size="small" color="#2e7d32" />}
             </Pressable>
           )}
@@ -245,9 +281,16 @@ const styles = StyleSheet.create({
   itemPressed: {
     backgroundColor: '#f0f7f0',
   },
-  itemText: {
+  itemBody: {
     flex: 1,
+    gap: 2,
+  },
+  itemText: {
     fontSize: 16,
     color: '#222',
+  },
+  itemFacts: {
+    fontSize: 13,
+    color: '#777',
   },
 });

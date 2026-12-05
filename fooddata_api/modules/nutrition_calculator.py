@@ -3,6 +3,17 @@ import pyodbc
 from config import SQL_CONNECTION_STRING
 from contracts.fooddata_contracts import Nutrient
 
+# Grams per unit for the weight units that can be converted
+GRAMS_PER_UNIT = {
+    "mg": 0.001,
+    "g": 1, "gr": 1, "gram": 1,
+    "kg": 1000, "kilo": 1000, "kilogram": 1000,
+}
+
+def to_grams(quantity: float, units: str | None) -> float:
+    """Converts a quantity to grams; 0 for units that are not a weight (spsk., stk., ...)."""
+    unit = (units or "").strip().lower().rstrip(".")
+    return quantity * GRAMS_PER_UNIT.get(unit, 0)
 
 def calculate(amounts: dict[int, float]) -> list[Nutrient]:
     placeholders = ",".join("?" * len(amounts))

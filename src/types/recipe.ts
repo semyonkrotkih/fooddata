@@ -12,6 +12,13 @@ export type RecipeSummary = {
   DanishName: string;
 };
 
+// Item of /get_recipe_facts: a stored nutrition fact of a recipe (sum over its ingredients).
+export type RecipeFact = {
+  FactName: string;
+  Quantity: number | null;
+  Units: string;
+};
+
 // Request body for /post_recipe.
 export type RecipeIngredientInput = {
   Id: number | null;
