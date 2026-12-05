@@ -36,6 +36,14 @@ const UNIT_ALIASES: Record<string, string> = {
   stykke: 'stk',
   stk: 'stk',
   skefuld: 'spsk',
+  dl: 'dl',
+  deciliter: 'dl',
+  liter: 'l',
+  l: 'l',
+  kop: 'kop',
+  kopper: 'kop',
+  portion: 'portion',
+  portioner: 'portion',
 };
 
 // Maps an extracted unit onto one of UNITS; null when it isn't one of them.

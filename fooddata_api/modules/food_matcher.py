@@ -64,7 +64,8 @@ def match_food(cleaned_pairs: list[FoodData], db_embeddings, query: str, thresho
     # Fast dot-product similarity (works for tens of thousands of rows in < 5ms)
     scores = util.cos_sim(query_emb, db_embeddings)[0]
     k = min(top_count, scores.shape[0])
-    top_scores, top_indices = torch.set_num_threads(1).topk(scores, k)
+    torch.set_num_threads(1)
+    top_scores, top_indices = torch.topk(scores, k)
 
     matches = [
         (cleaned_pairs[idx.item()].key, score.item(), idx.item())

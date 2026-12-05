@@ -10,7 +10,7 @@ import requests
 from contracts.fooddata_contracts import RECIPE_FACTS, Ingredient, Recipe, RecipeFact, RecipeIngredient, RecipeIngredients
 from config import SQL_CONNECTION_STRING
 from modules import food_provider
-from modules.nutrition_calculator import to_grams
+from modules.nutrition_calculator import grams_per_food
 
 
 def extract_ingredients(url: str, apiKey: str) -> list[Ingredient]:
@@ -137,18 +137,18 @@ def calculate_recipe_facts(recipeId: int, cursor: pyodbc.Cursor) -> dict[int, fl
     """Sums each RECIPE_FACTS component over all of the recipe's ingredients.
 
     FoodComponents values are per 100 g, so each ingredient contributes
-    ResVal * grams / 100. Ingredients without a FoodId, or whose units are not a
-    weight, contribute nothing. Runs on the caller's cursor so it sees rows
-    written earlier in the same transaction.
+    ResVal * grams / 100. Volumes are converted to grams via the food's density.
+    Ingredients without a FoodId, or whose units are neither a weight nor a volume,
+    contribute nothing. Runs on the caller's cursor so it sees rows written
+    earlier in the same transaction.
     """
     ingredient_sql = """
             SELECT [FoodId], [Quantity], [Units]
             FROM [dbo].[RecipeIngredients]
             WHERE [RecipeId] = ? AND [FoodId] IS NOT NULL
         """
-    grams: dict[int, float] = {}
-    for row in cursor.execute(ingredient_sql, recipeId).fetchall():
-        grams[row.FoodId] = grams.get(row.FoodId, 0) + to_grams(float(row.Quantity or 0), row.Units)
+    rows = cursor.execute(ingredient_sql, recipeId).fetchall()
+    grams = grams_per_food([(row.FoodId, row.Quantity, row.Units) for row in rows], cursor)
 
     component_ids = [component_id for component_id, _ in RECIPE_FACTS.values()]
     totals = {component_id: 0.0 for component_id in component_ids}

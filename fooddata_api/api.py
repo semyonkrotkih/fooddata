@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, RecipeFact, SavedRecipeIngredients
 from config import ANTHROPIC_API_KEY
 from modules.food_matcher import get_pairs_and_embeddings, match_food
-from modules.nutrition_calculator import calculate, to_grams
+from modules.nutrition_calculator import calculate, grams_per_food
 from modules import recipe_provider
 from modules.recipe_provider import extract_ingredients as extract_recipe_ingredients
 
@@ -75,13 +75,10 @@ def get_recipe_facts(recipeId: int) -> list[RecipeFact]:
 
 @app.post("/nutrients")
 def get_nutrients(recipeId: int) -> list[Nutrient]:
-    amounts: dict[int, float] = {}
-    for ingredient in recipe_provider.fetch_ingredients(recipeId):
-        # Ingredients not matched to a food (only an UnknownFoodId) have no nutrition data
-        if ingredient.FoodId is None:
-            continue
-        grams = to_grams(ingredient.Quantity, ingredient.Units)
-        amounts[ingredient.FoodId] = amounts.get(ingredient.FoodId, 0) + grams
+    # Ingredients not matched to a food (only an UnknownFoodId) have no nutrition data
+    # and are skipped; volumes are converted to grams via the food's density
+    amounts = grams_per_food([(i.FoodId, i.Quantity, i.Units)
+                              for i in recipe_provider.fetch_ingredients(recipeId)])
     if not amounts:
         return []
 

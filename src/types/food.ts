@@ -20,7 +20,7 @@ export type Nutrient = {
 };
 
 // Units the user can pick for an ingredient.
-export const UNITS = ['g', 'mg', 'kg', 'tsk', 'spsk', 'stk'] as const;
+export const UNITS = ['g', 'mg', 'kg', 'tsk', 'spsk', 'stk', 'dl', 'l', 'kop', 'portion'] as const;
 
 // The user's choice for one recipe ingredient. Every field may be empty while editing.
 // foodId is null when the name doesn't match a known food (a user-typed food).
