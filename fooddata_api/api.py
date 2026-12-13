@@ -1,13 +1,15 @@
 import os
 import traceback
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from contracts.fooddata_contracts import Ingredient, Nutrient, Recipe, RecipeFact, SavedRecipeIngredients
+from contracts.fooddata_contracts import (AppleSignIn, GoogleSignIn, Ingredient, Nutrient, Recipe, RecipeFact,
+                                         SavedRecipeIngredients, SessionResponse, User)
 from config import ANTHROPIC_API_KEY
 from modules.food_matcher import get_pairs_and_embeddings, match_food
 from modules.nutrition_calculator import calculate, grams_per_food
-from modules import recipe_provider
+from modules import auth, recipe_provider
+from modules.auth import CurrentUser
 from modules.recipe_provider import extract_ingredients as extract_recipe_ingredients
 
 app = FastAPI()
@@ -28,16 +30,37 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         })
     return JSONResponse(status_code=500, content=content)
 
-@app.get("/list_recipes")
+
+# Sign-in: the only endpoints that do not require a session token
+@app.post("/auth/google")
+def sign_in_google(body: GoogleSignIn) -> SessionResponse:
+    user = auth.sign_in_with_google(body.idToken)
+    return SessionResponse(token=auth.issue_session_token(user), user=user)
+
+@app.post("/auth/apple")
+def sign_in_apple(body: AppleSignIn) -> SessionResponse:
+    user = auth.sign_in_with_apple(body.identityToken, body.fullName)
+    return SessionResponse(token=auth.issue_session_token(user), user=user)
+
+
+# Every endpoint on this router requires "Authorization: Bearer <session token>" and
+# answers 401 without one. Add `user: CurrentUser` to an endpoint to get the signed-in user.
+api = APIRouter(dependencies=[Depends(auth.get_current_user)])
+
+@api.get("/auth/me")
+def me(user: CurrentUser) -> User:
+    return user
+
+@api.get("/list_recipes")
 def list_recipes() -> list[Recipe]:
     return recipe_provider.fetch_all()
 
-@app.get("/fetch_recipe")
+@api.get("/fetch_recipe")
 def fetch_recipe(recipeId: int) -> SavedRecipeIngredients:
     # Full rows (with Id and FoodId) so the app can edit and post them back
     return SavedRecipeIngredients(ingredients=recipe_provider.fetch_ingredients(recipeId))
 
-@app.get("/get_matches")
+@api.get("/get_matches")
 def get_matches(query: str, threshold: float = 0.7, top_count: int = 5):
     pairs, cleaned_pairs, db_embeddings = get_pairs_and_embeddings()
     matches, cleaned_query = match_food(cleaned_pairs, db_embeddings, query, threshold, top_count)
@@ -50,7 +73,7 @@ def get_matches(query: str, threshold: float = 0.7, top_count: int = 5):
     }
 
 
-@app.get("/extract_ingredients")
+@api.get("/extract_ingredients")
 def extract_ingredients(url: str) -> list[Ingredient]:
 
     if not url.startswith(("http://", "https://")):
@@ -58,22 +81,22 @@ def extract_ingredients(url: str) -> list[Ingredient]:
 
     return extract_recipe_ingredients(url, ANTHROPIC_API_KEY)
 
-@app.post("/post_recipe")
-def post_recipe(recipe: Recipe) -> int:
+@api.post("/post_recipe")
+def post_recipe(recipe: Recipe, user: CurrentUser) -> int:
     # A recipe without an Id is new; one with an Id updates its ingredients
     if recipe.Id is None:
-        recipeId = recipe_provider.create(recipe)
+        recipeId = recipe_provider.create(recipe, user.Id)
     else:
         recipe_provider.update(recipe)
         recipeId = recipe.Id
 
     return recipeId
 
-@app.get("/get_recipe_facts")
+@api.get("/get_recipe_facts")
 def get_recipe_facts(recipeId: int) -> list[RecipeFact]:
     return recipe_provider.get_recipe_facts(recipeId)
 
-@app.post("/nutrients")
+@api.post("/nutrients")
 def get_nutrients(recipeId: int) -> list[Nutrient]:
     # Ingredients not matched to a food (only an UnknownFoodId) have no nutrition data
     # and are skipped; volumes are converted to grams via the food's density
@@ -83,6 +106,9 @@ def get_nutrients(recipeId: int) -> list[Nutrient]:
         return []
 
     return calculate(amounts)
+
+
+app.include_router(api)
 
 
 if __name__ == "__main__":

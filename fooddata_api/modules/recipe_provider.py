@@ -69,11 +69,11 @@ def fetch_ingredients(id: int) -> list[RecipeIngredient]:
                               FoodId=row.FoodId, Quantity=row.Quantity, Units=row.Units) 
                               for row in rows if row.NameDanish]
 
-def create(recipe: Recipe) -> int:
+def create(recipe: Recipe, userId: int) -> int:
     recipe_sql = """
-            INSERT INTO [dbo].[Recipes] ([Name], [NameDanish])
+            INSERT INTO [dbo].[Recipes] ([Name], [NameDanish], [UserId])
             OUTPUT INSERTED.Id
-            VALUES (?, ?)
+            VALUES (?, ?, ?)
         """
     ingredient_sql = """
             INSERT INTO [dbo].[RecipeIngredients]
@@ -85,7 +85,7 @@ def create(recipe: Recipe) -> int:
     # so the recipe and its ingredients are inserted atomically
     with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
         cursor = conn.cursor()
-        recipe_id = cursor.execute(recipe_sql, recipe.Name, recipe.DanishName).fetchval()
+        recipe_id = cursor.execute(recipe_sql, recipe.Name, recipe.DanishName, userId).fetchval()
 
         for ingredient in recipe.Ingredients:
             if ingredient.FoodId is None:

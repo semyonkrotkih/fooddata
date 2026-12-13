@@ -33,8 +33,21 @@ if IS_PRODUCTION:
     EXPO_PUBLIC_API_URL = client.get_secret("expo-public-api-url").value
     SQL_CONNECTION_STRING = client.get_secret("sql-connection-string").value
     ANTHROPIC_API_KEY = client.get_secret("anthropic-api-key").value
+    # Signs the API's own session tokens; any long random string, e.g. `openssl rand -hex 32`
+    JWT_SECRET = client.get_secret("jwt-secret").value
 
 else:
     EXPO_PUBLIC_API_URL = os.environ["EXPO_PUBLIC_API_URL"]
     SQL_CONNECTION_STRING = os.environ["SQL_CONNECTION_STRING"]
     ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
+    JWT_SECRET = os.environ["JWT_SECRET"]
+
+# Sign-in providers. These IDs are public (they ship inside the app), so they are plain
+# settings rather than Key Vault secrets. Each is a comma-separated list.
+# GOOGLE_CLIENT_IDS: the OAuth client ID of type "Web application" that the app passes to
+# GoogleSignin.configure({ webClientId }); Google issues the app's ID tokens for that audience.
+GOOGLE_CLIENT_IDS = [c.strip() for c in os.getenv("GOOGLE_CLIENT_IDS", "").split(",") if c.strip()]
+# APPLE_AUDIENCES: the iOS bundle identifier. Add host.exp.Exponent to accept tokens from Expo Go.
+APPLE_AUDIENCES = [a.strip() for a in os.getenv("APPLE_AUDIENCES", "com.skrotkih.helloworld").split(",") if a.strip()]
+# How long a session token issued by /auth/* stays valid
+SESSION_TTL_DAYS = int(os.getenv("SESSION_TTL_DAYS", "30"))

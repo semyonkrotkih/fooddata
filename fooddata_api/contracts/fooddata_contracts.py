@@ -51,3 +51,24 @@ RECIPE_FACTS: dict[str, tuple[int, str]] = {
     'fat': (141, 'g'),
     'carbohydrates': (172, 'g'),
 }
+
+class User(BaseModel):
+    # Users.Id: the signed-in user's ID, to store alongside posted data
+    Id: int
+    Email: str | None = None
+    Name: str | None = None
+
+class GoogleSignIn(BaseModel):
+    # The ID token from GoogleSignin.signIn() in the app
+    idToken: str
+
+class AppleSignIn(BaseModel):
+    # The identityToken from AppleAuthentication.signInAsync() in the app
+    identityToken: str
+    # Apple sends the name to the app on the first sign-in only (it is not in the token)
+    fullName: str | None = None
+
+class SessionResponse(BaseModel):
+    # Send as "Authorization: Bearer <token>" on every other API request
+    token: str
+    user: User
