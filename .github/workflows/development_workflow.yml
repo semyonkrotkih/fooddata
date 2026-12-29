@@ -1,0 +1,418 @@
+name: AI Development Workflow
+
+# Labels on an issue start the agents:
+#   needs-planning  The architect posts an implementation plan as a comment.
+#   approved        The developer implements the latest plan and opens a pull request,
+#                   then the reviewer reviews it. Adding the label again makes the
+#                   developer rework the same pull request, using the review.
+# To retry or repeat a stage, remove its label if it is still there, and add it again.
+#
+# Agents only run in jobs with a read-only token. The developer and reviewer can run
+# commands, so separate jobs without an agent push the branch and post the results.
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  ISSUE: ${{ github.event.issue.number }}
+  BRANCH: feature/issue-${{ github.event.issue.number }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  prepare:
+    if: >-
+      github.event.issue.state == 'open' &&
+      contains(fromJSON('["needs-planning", "approved"]'), github.event.label.name)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: read
+      pull-requests: read
+    outputs:
+      allowed: ${{ steps.access.outputs.allowed }}
+    steps:
+      # The repository is public, and the issue form adds needs-planning for everybody.
+      # Only people with write access may start an agent.
+      - name: Check who added the label
+        id: access
+        env:
+          ACTOR: ${{ github.event.sender.login }}
+        run: |
+          permission=$(gh api "repos/$GH_REPO/collaborators/$ACTOR/permission" --jq .permission)
+          case "$permission" in
+            admin|write) echo "allowed=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::notice::$ACTOR has no write access. A maintainer can start the agent by removing and re-adding the label." ;;
+          esac
+
+      # The issue comes from the event, so later edits to it are not picked up.
+      # Only comments by maintainers and by this workflow are included.
+      - name: Collect the issue and the pull request discussion
+        if: steps.access.outputs.allowed == 'true'
+        run: |
+          comments() {
+            gh api --paginate "repos/$GH_REPO/$1" --jq '
+              .[]
+              | select(.user.login == "github-actions[bot]"
+                  or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+              | select((.body // "") != "")
+              | "\n---\n\n## Comment by \(.user.login), \(.created_at // .submitted_at)"
+                + (if .path then " on \(.path):\(.line // .original_line // "")" else "" end)
+                + "\n\n\(.body)"'
+          }
+          mkdir task
+          jq -r '"# Issue #\(.issue.number): \(.issue.title)\n\n\(.issue.body // "")"' \
+            "$GITHUB_EVENT_PATH" > task/issue.md
+          comments "issues/$ISSUE/comments" >> task/issue.md
+
+          # Pull requests from forks can use the same branch name, so they are left out.
+          pr=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+          if [ -n "$pr" ]; then
+            echo "# Pull request #$pr" > task/pull-request.md
+            for path in "issues/$pr/comments" "pulls/$pr/reviews" "pulls/$pr/comments"; do
+              comments "$path" >> task/pull-request.md
+            done
+          fi
+
+      - name: Upload the task
+        if: steps.access.outputs.allowed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: task
+          path: task
+          retention-days: 7
+
+  architect:
+    needs: prepare
+    if: needs.prepare.outputs.allowed == 'true' && github.event.label.name == 'needs-planning'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: architect-issue-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: task
+          path: .ai-task
+
+      # Read-only tools, so this job can post the plan itself.
+      # /proc is denied because it exposes the API key.
+      - name: Run architect agent
+        id: agent
+        timeout-minutes: 30
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Read .github/prompts/architect.md and follow it.
+            The issue is in .ai-task/issue.md.
+          claude_args: |
+            --agent architect
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**)"
+            --max-turns 60
+
+      - name: Post the plan
+        env:
+          EXECUTION_FILE: ${{ steps.agent.outputs.execution_file }}
+        run: |
+          bash .github/scripts/agent-result.sh "$EXECUTION_FILE" "## Implementation Plan" > plan.md
+          printf '\n\n---\n_Written by the architect agent ([run](%s)). To request changes, comment here and add `needs-planning` again. To start the implementation, add `approved`._\n' \
+            "$RUN_URL" >> plan.md
+          gh issue comment "$ISSUE" --body-file plan.md
+
+      - name: Move the issue to needs-approval
+        run: |
+          gh label create needs-approval --force --color FBCA04 \
+            --description "The implementation plan is waiting for approval"
+          gh issue edit "$ISSUE" --add-label needs-approval --remove-label needs-planning
+
+  developer:
+    needs: prepare
+    if: needs.prepare.outputs.allowed == 'true' && github.event.label.name == 'approved'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: developer-issue-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: task
+          path: .ai-task
+
+      - name: Check that there is a plan
+        run: |
+          if ! grep -q '^## Implementation Plan' .ai-task/issue.md; then
+            echo "::error::The issue has no implementation plan. Add needs-planning first."
+            exit 1
+          fi
+
+      - name: Switch to the issue's branch
+        run: |
+          echo "/.ai-task/" >> .git/info/exclude
+          if git rev-parse --verify --quiet "origin/$BRANCH" > /dev/null; then
+            git switch "$BRANCH"
+          else
+            git switch --create "$BRANCH"
+          fi
+
+      - uses: ./.github/actions/setup
+
+      - name: Run developer agent
+        id: agent
+        timeout-minutes: 60
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Read .github/prompts/developer.md and follow it.
+            The issue and the approved plan are in .ai-task/issue.md.
+            If .ai-task/pull-request.md exists, rework that pull request. The file has its discussion and review findings.
+          claude_args: |
+            --agent developer
+            --permission-mode acceptEdits
+            --allowedTools "Read,Grep,Glob,Edit,Write,Bash"
+            --max-turns 200
+
+      - name: Collect the commits
+        env:
+          EXECUTION_FILE: ${{ steps.agent.outputs.execution_file }}
+          RESULT: ${{ runner.temp }}/change
+        run: |
+          mkdir "$RESULT"
+          bash .github/scripts/agent-result.sh "$EXECUTION_FILE" "## Summary" > "$RESULT/report.md"
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::warning::The developer agent left uncommitted changes. They are added as a separate commit."
+            git add --all
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --quiet --message "Add uncommitted changes of the developer agent"
+          fi
+          if [ "$(git rev-list --count origin/main..HEAD)" -eq 0 ]; then
+            cat "$RESULT/report.md"
+            echo "::error::The developer agent made no changes. Its report is in the log above."
+            exit 1
+          fi
+          git bundle create "$RESULT/change.bundle" origin/main..HEAD
+
+      # Does not rely on what the agent says about its tests.
+      - name: Run the checks
+        env:
+          RESULT: ${{ runner.temp }}/change
+        run: |
+          check() {
+            local name=$1 code=0
+            shift
+            echo "::group::$name"
+            "$@" || code=$?
+            echo "::endgroup::"
+            # pytest exits with 5 when there are no tests.
+            if [ "$name" = "Backend tests" ] && [ "$code" -eq 5 ]; then
+              echo "- $name: none found" >> "$RESULT/checks.md"
+            elif [ "$code" -eq 0 ]; then
+              echo "- $name: passed" >> "$RESULT/checks.md"
+            else
+              echo "- $name: FAILED" >> "$RESULT/checks.md"
+            fi
+          }
+          check "Backend tests" python -m pytest api
+          cd mobile
+          check "Mobile type check" npx tsc --noEmit
+          check "Mobile lint" npm run lint
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/change
+          retention-days: 7
+
+  publish:
+    needs: developer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      pr: ${{ steps.pr.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/change
+
+      - name: Push the branch
+        env:
+          CHANGE: ${{ runner.temp }}/change
+        run: |
+          git fetch --quiet "$CHANGE/change.bundle" HEAD
+          commit=$(git rev-parse FETCH_HEAD)
+          # Agents must not change their own rules or the workflows.
+          protected=$(git diff --name-only "origin/main...$commit" -- .github .claude CLAUDE.md)
+          if [ -n "$protected" ]; then
+            echo "::error::Not pushed, because the change touches protected files:" $protected
+            exit 1
+          fi
+          git push origin "$commit:refs/heads/$BRANCH"
+
+      - name: Open or update the pull request
+        id: pr
+        env:
+          CHANGE: ${{ runner.temp }}/change
+          TITLE: ${{ github.event.issue.title }}
+        run: |
+          # A draft, unless the agent reports COMPLETE and all checks pass.
+          draft=--draft
+          if grep -qx 'STATUS: COMPLETE' "$CHANGE/report.md" && ! grep -q 'FAILED$' "$CHANGE/checks.md"; then
+            draft=
+          fi
+          {
+            printf 'Closes #%s\n\n' "$ISSUE"
+            grep -vxE 'STATUS: (COMPLETE|INCOMPLETE)' "$CHANGE/report.md" || true
+            printf '\n## Checks run by the workflow\n\n'
+            cat "$CHANGE/checks.md"
+            printf '\n---\n_Written by the developer agent ([run](%s))._\n' "$RUN_URL"
+          } > body.md
+
+          pr=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+          if [ -n "$pr" ]; then
+            gh pr comment "$pr" --body-file body.md
+            if [ -z "$draft" ]; then gh pr ready "$pr"; fi
+          else
+            url=$(gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file body.md $draft)
+            pr=${url##*/}
+          fi
+          echo "number=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Remove the approval labels
+        run: |
+          gh label create needs-approval --force --color FBCA04 \
+            --description "The implementation plan is waiting for approval"
+          gh issue edit "$ISSUE" --remove-label approved --remove-label needs-approval
+
+  # In this workflow, because a pull request opened with the workflow's own token
+  # does not start other workflows.
+  reviewer:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/issue-${{ github.event.issue.number }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: task
+          path: .ai-task
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}/change
+
+      - name: Add the developer's report to the task
+        run: |
+          cp "$RUNNER_TEMP/change/report.md" .ai-task/developer-report.md
+          cp "$RUNNER_TEMP/change/checks.md" .ai-task/checks.md
+
+      # A change that breaks the installation still gets a review.
+      - uses: ./.github/actions/setup
+        continue-on-error: true
+
+      - name: Run reviewer agent
+        id: agent
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Read .github/prompts/reviewer.md and follow it.
+            Review pull request #${{ needs.publish.outputs.pr }}. Its branch is checked out. See its changes with: git diff origin/main...HEAD
+            The issue and the approved plan are in .ai-task/issue.md.
+            The developer's report is in .ai-task/developer-report.md.
+            The results of the checks that the workflow ran are in .ai-task/checks.md.
+            If .ai-task/pull-request.md exists, this is a repeated review. The file has the earlier discussion and findings.
+          claude_args: |
+            --agent reviewer
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,Bash"
+            --disallowedTools "Edit,Write,NotebookEdit"
+            --max-turns 100
+
+      - name: Collect the review
+        env:
+          EXECUTION_FILE: ${{ steps.agent.outputs.execution_file }}
+        run: |
+          mkdir "$RUNNER_TEMP/review"
+          bash .github/scripts/agent-result.sh "$EXECUTION_FILE" "## Review Report" > "$RUNNER_TEMP/review/review.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review
+          path: ${{ runner.temp }}/review
+          retention-days: 7
+
+  post-review:
+    needs: [publish, reviewer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: review
+
+      - name: Post the review
+        env:
+          PR: ${{ needs.publish.outputs.pr }}
+        run: |
+          printf '\n\n---\n_Written by the reviewer agent ([run](%s)). To have the findings fixed, add `approved` to issue #%s again._\n' \
+            "$RUN_URL" "$ISSUE" >> review.md
+          gh pr comment "$PR" --body-file review.md
+
+  report-failure:
+    needs: [prepare, architect, developer, publish, reviewer, post-review]
+    if: failure() && needs.prepare.outputs.allowed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Comment on the issue
+        env:
+          LABEL: ${{ github.event.label.name }}
+        run: |
+          gh issue comment "$ISSUE" --body "The agent workflow failed ([run]($RUN_URL)). To retry, remove \`$LABEL\` if it is still there and add it again."

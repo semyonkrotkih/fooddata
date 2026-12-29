@@ -1,0 +1,57 @@
+
+name: Feature Request
+description: Request new application functionality
+title: "[FEATURE] "
+labels:
+  - feature
+  - needs-planning
+
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What problem are we trying to solve?
+      placeholder: Describe the user problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Feature Description
+      description: Describe the desired functionality.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: How do we know the feature is complete?
+      placeholder: |
+        - [ ] User can...
+        - [ ] System should...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Areas
+      multiple: true
+      options:
+        - Backend
+        - Mobile
+        - Database
+        - Infrastructure
+        - Authentication
+        - Other
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Context
+      description: Screenshots, examples, constraints or other information.
+    validations:
+      required: false

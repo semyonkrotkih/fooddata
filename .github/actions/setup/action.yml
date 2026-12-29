@@ -1,0 +1,23 @@
+name: Set up the project
+description: Install the backend and mobile dependencies, so that tests, lint and type checks can run
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+
+    # No dependency caches: agent jobs could write to them.
+    - name: Install backend dependencies
+      shell: bash
+      run: pip install --quiet -r api/requirements.txt pytest
+
+    - name: Install mobile dependencies
+      shell: bash
+      working-directory: mobile
+      run: npm ci --no-audit --no-fund
