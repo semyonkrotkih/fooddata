@@ -44,5 +44,4 @@ __pycache__
 __init__.py
 # Copy of prod.env made by azuredeploy.py for the Docker build
 prod.env
-readme.md
 modules/__pycache__/*

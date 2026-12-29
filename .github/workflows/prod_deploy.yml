@@ -1,0 +1,51 @@
+name: Deploy API to production
+
+# Started by hand: GitHub > Actions > "Deploy API to production" > Run workflow.
+on:
+  workflow_dispatch:
+
+# Never run two production deployments at once, and never cancel one midway.
+concurrency:
+  group: prod-deploy
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # OIDC token for azure/login
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # prod.env is git-ignored, so its content comes from a repository secret.
+      - name: Create prod.env
+        env:
+          PROD_ENV: ${{ secrets.PROD_ENV }}
+        run: |
+          if [ -z "$PROD_ENV" ]; then
+            echo "::error::Repository secret PROD_ENV is not set."
+            exit 1
+          fi
+          printf '%s\n' "$PROD_ENV" > infrastructure/deployment/prod.env
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.FOODDATAAPI_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.FOODDATAAPI_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.FOODDATAAPI_AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build image and deploy container app
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python infrastructure/deployment/azuredeploycontainer.py
