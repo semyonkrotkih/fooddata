@@ -1,6 +1,6 @@
 import pyodbc
 
-from config import SQL_CONNECTION_STRING
+from modules import db
 
 
 def create_unknown(name: str, language: str = 'da', cursor: pyodbc.Cursor | None = None) -> int:
@@ -18,7 +18,7 @@ def create_unknown(name: str, language: str = 'da', cursor: pyodbc.Cursor | None
     if cursor is not None:
         return cursor.execute(sql, *params).fetchval()
 
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         return conn.cursor().execute(sql, *params).fetchval()
 
 

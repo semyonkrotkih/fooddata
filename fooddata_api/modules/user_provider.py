@@ -1,6 +1,5 @@
-import pyodbc
 
-from config import SQL_CONNECTION_STRING
+from modules import db
 from contracts.fooddata_contracts import User
 
 
@@ -23,7 +22,7 @@ def get_or_create(provider: str, provider_user_id: str, email: str | None, name:
                 VALUES (source.[Provider], source.[ProviderUserId], source.[Email], source.[Name])
             OUTPUT INSERTED.[Id], INSERTED.[Email], INSERTED.[Name];
         """
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         row = conn.cursor().execute(sql, provider, provider_user_id, email, name).fetchone()
 
     return User(Id=row.Id, Email=row.Email, Name=row.Name)

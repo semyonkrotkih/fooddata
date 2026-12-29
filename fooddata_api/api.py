@@ -31,7 +31,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     return JSONResponse(status_code=500, content=content)
 
 
-# Sign-in: the only endpoints that do not require a session token
+# Sign-in and the health probes (at the end) are the only endpoints that do not require a session token
 @app.post("/auth/google")
 def sign_in_google(body: GoogleSignIn) -> SessionResponse:
     user = auth.sign_in_with_google(body.idToken)
@@ -40,6 +40,13 @@ def sign_in_google(body: GoogleSignIn) -> SessionResponse:
 @app.post("/auth/apple")
 def sign_in_apple(body: AppleSignIn) -> SessionResponse:
     user = auth.sign_in_with_apple(body.identityToken, body.fullName)
+    return SessionResponse(token=auth.issue_session_token(user), user=user)
+
+# Called with "X-ZUMO-AUTH: <authenticationToken from /.auth/login/aad>"; Easy Auth checks it
+# and passes the user on in X-MS-CLIENT-PRINCIPAL* headers
+@app.post("/auth/microsoft")
+def sign_in_microsoft(request: Request) -> SessionResponse:
+    user = auth.sign_in_with_microsoft(request)
     return SessionResponse(token=auth.issue_session_token(user), user=user)
 
 
@@ -107,8 +114,19 @@ def get_nutrients(recipeId: int) -> list[Nutrient]:
 
     return calculate(amounts)
 
-
 app.include_router(api)
+
+
+#´´´´´´ Health ´´´´´´´#
+# On `app`, not the protected router: probes call these without a session token
+@app.get("/health/live")
+def get_liveliness() -> bool:
+    return True
+
+@app.get("/health/ready")
+def get_readiness() -> bool:
+    pairs, _, _ = get_pairs_and_embeddings()
+    return bool(pairs)
 
 
 if __name__ == "__main__":

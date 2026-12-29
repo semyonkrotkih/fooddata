@@ -1,15 +1,15 @@
 {
   "expo": {
-    "name": "movile",
+    "name": "Nutrio",
     "slug": "movile",
-    "scheme": "movile",
+    "scheme": "nutrio",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.skrotkih.helloworld",
+      "bundleIdentifier": "dk.coded.nutrio",
       "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
@@ -40,9 +40,16 @@
       [
         "@react-native-google-signin/google-signin",
         {
-          "iosUrlScheme": "com.googleusercontent.apps.858856995456-u9coaa21mm5kf5q7rd4607s693beg4fs"
+          "iosUrlScheme": "com.googleusercontent.apps.534497458061-nloht72heu7tgkqe9npp477v1uhn6red"
         }
-      ]
-    ]
+      ],
+      "expo-web-browser"
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/9b68675c-d5cb-42e9-85d9-a6b5a0acaa06"
+    }
   }
 }

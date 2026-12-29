@@ -8,7 +8,7 @@ from fastapi import HTTPException
 import requests
 
 from contracts.fooddata_contracts import RECIPE_FACTS, Ingredient, Recipe, RecipeFact, RecipeIngredient, RecipeIngredients
-from config import SQL_CONNECTION_STRING
+from modules import db
 from modules import food_provider
 from modules.nutrition_calculator import grams_per_food
 
@@ -50,7 +50,7 @@ def fetch_all() -> list[Recipe]:
             SELECT Id, Name, NameDanish
             FROM [dbo].[Recipes]
         """
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         rows = conn.cursor().execute(sql).fetchall()
 
     return [Recipe(Id=row.Id, Name=row.Name, DanishName=row.NameDanish) for row in rows if row.NameDanish]
@@ -62,7 +62,7 @@ def fetch_ingredients(id: int) -> list[RecipeIngredient]:
             WHERE RecipeId = '{id}'
             ORDER BY Id
         """
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         rows = conn.cursor().execute(sql).fetchall()
 
     return [RecipeIngredient(Id=row.Id, Name=row.Name, DanishName=row.NameDanish,
@@ -83,7 +83,7 @@ def create(recipe: Recipe, userId: int) -> int:
 
     # pyodbc's connection context manager commits on success and rolls back on error,
     # so the recipe and its ingredients are inserted atomically
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         cursor = conn.cursor()
         recipe_id = cursor.execute(recipe_sql, recipe.Name, recipe.DanishName, userId).fetchval()
 
@@ -115,7 +115,7 @@ def update(recipe: Recipe) -> bool:
         """
 
     # All ingredients are updated in one transaction, rolled back if any update fails
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         cursor = conn.cursor()
         updated = 0
         for ingredient in recipe.Ingredients:
@@ -203,7 +203,7 @@ def get_recipe_facts(recipeId: int) -> list[RecipeFact]:
             FROM [dbo].[RecipeFacts]
             WHERE [RecipeId] = ?
         """
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         rows = conn.cursor().execute(sql, recipeId).fetchall()
 
     order = list(RECIPE_FACTS)

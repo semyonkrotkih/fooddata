@@ -1,6 +1,6 @@
 import pyodbc
 
-from config import SQL_CONNECTION_STRING
+from modules import db
 from contracts.fooddata_contracts import Nutrient
 
 # Grams per unit for the weight units
@@ -81,7 +81,7 @@ def grams_per_food(ingredients: list[tuple[int | None, float | None, str | None]
         if cursor is not None:
             densities = get_densities(list(volumes), cursor)
         else:
-            with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+            with db.connect() as conn:
                 densities = get_densities(list(volumes), conn.cursor())
         for food_id, ml in volumes.items():
             grams[food_id] = grams.get(food_id, 0) + ml * densities[food_id]
@@ -99,7 +99,7 @@ def calculate(amounts: dict[int, float]) -> list[Nutrient]:
         INNER JOIN [dbo].[Components] c ON c.Id = fc.ComponentId
         WHERE fc.FoodId IN ({placeholders})
     """
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         rows = conn.cursor().execute(sql, *amounts.keys()).fetchall()
 
     # DB values are per 100 g, so each food contributes value * grams / 100

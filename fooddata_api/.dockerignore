@@ -1,0 +1,13 @@
+__pycache__/
+**/__pycache__/
+*.pyc
+.vscode/
+.env*
+*.env
+!prod.env
+sql/
+startup.sh
+antenv/
+Dockerfile
+.dockerignore
+acr-smoketest.yaml

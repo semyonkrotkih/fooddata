@@ -1,0 +1,6 @@
+$env:RESOURCE_GROUP = "Food_data_resource_group"
+$env:ACR_NAME = "acr970f767e"
+$env:LOCATION = "northeurope"
+$env:APP_PLAN = "ASP-Fooddataresourcegroup-929e (B1: 1)"
+$env:APP_NAME = "fooddata-api"
+$env:CONTAINER_IMAGE = "fooddata:v1"

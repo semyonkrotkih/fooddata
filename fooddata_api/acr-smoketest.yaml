@@ -1,0 +1,14 @@
+# Import smoke test for the pushed image, run inside ACR:
+#   az acr run --registry $env:ACR_NAME -f fooddata_api/acr-smoketest.yaml fooddata_api
+# The ACR task container has no Azure identity, so the baked-in production settings
+# (Key Vault via DefaultAzureCredential) cannot work here. These container env vars
+# override /app/.env and switch config.py to development mode with dummy values;
+# importing api does not connect to SQL, Anthropic or Key Vault.
+version: v1.1.0
+steps:
+  - cmd: $Registry/fooddata-api:v1.0.0 python -c "import api; print('import ok')"
+    env:
+      - APP_ENVIRONMENT=development
+      - SQL_CONNECTION_STRING=Driver={ODBC Driver 18 for SQL Server};Server=dummy
+      - ANTHROPIC_API_KEY=dummy
+      - JWT_SECRET=dummy

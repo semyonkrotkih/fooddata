@@ -2,10 +2,9 @@ import re
 import spacy
 import torch
 from sentence_transformers import SentenceTransformer, util
-import pyodbc
 
 from contracts.fooddata_contracts import FoodData
-from config import SQL_CONNECTION_STRING
+from modules import db
 
 nlp = spacy.load("da_core_news_sm")
 model = SentenceTransformer('intfloat/multilingual-e5-small')
@@ -40,7 +39,7 @@ def clean_food_name(text: str) -> str:
 _pairs_cache = {"pairs": None, "cleaned_pairs": None, "db_embeddings": None}
 
 def load_foods_from_db() -> list[FoodData]:
-    with pyodbc.connect(SQL_CONNECTION_STRING) as conn:
+    with db.connect() as conn:
         rows = conn.cursor().execute("SELECT [Id], [NameDanish] FROM [dbo].[Foods]").fetchall()
     return [FoodData(key=row.Id, value=row.NameDanish) for row in rows if row.NameDanish]
 

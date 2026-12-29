@@ -1,7 +1,7 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { signInWithApple, signInWithGoogle } from '../auth/signIn';
+import { signInWithApple, signInWithGoogle, signInWithMicrosoft } from '../auth/signIn';
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Noget gik galt');
 
@@ -52,6 +52,14 @@ export default function SignInScreen() {
         disabled={busy}
         accessibilityRole="button">
         <Text style={styles.googleText}>Log ind med Google</Text>
+      </Pressable>
+
+      <Pressable
+        style={({ pressed }) => [styles.button, styles.google, pressed && styles.pressed]}
+        onPress={() => run(signInWithMicrosoft)}
+        disabled={busy}
+        accessibilityRole="button">
+        <Text style={styles.googleText}>Log ind med Microsoft</Text>
       </Pressable>
 
       {busy && <ActivityIndicator style={styles.spinner} color="#2e7d32" />}

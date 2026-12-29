@@ -42,3 +42,7 @@ yarn-error.*
 /android
 __pycache__
 __init__.py
+# Copy of prod.env made by azuredeploy.py for the Docker build
+fooddata_api/prod.env
+readme.md
+fooddata_api/modules/__pycache__/*

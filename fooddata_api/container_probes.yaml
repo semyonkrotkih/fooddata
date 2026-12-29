@@ -1,0 +1,23 @@
+# Code fragment - focus on readiness and liveness probes
+properties:
+  template:
+    containers:
+    - name: fooddata
+      image: acr970f767e.azurecr.io/fooddata@sha256:04b219001174a751234a62e7ee1e685844f2d77ab8ed27bed254ef6cb2e7ee3b
+      probes:
+      - type: Readiness
+        httpGet:
+          path: /health/ready
+          port: 8000
+        initialDelaySeconds: 20
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3
+      - type: Liveness
+        httpGet:
+          path: /health/live
+          port: 8000
+        initialDelaySeconds: 60
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3

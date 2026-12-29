@@ -6,17 +6,24 @@ keys, the user is looked up (or created) in [dbo].[Users], and the API returns i
 session token. Every other endpoint requires that token as "Authorization: Bearer <token>";
 the CurrentUser dependency verifies it and gives the endpoint the signed-in user.
 
+Microsoft (Entra ID) sign-in goes through the container app's built-in authentication
+instead: the app signs in with Entra, posts the tokens to /.auth/login/aad, and calls
+/auth/microsoft with the X-ZUMO-AUTH session token Easy Auth returns. Easy Auth validates
+that token and adds the X-MS-CLIENT-PRINCIPAL* headers, which sign_in_with_microsoft reads.
+
 Provider tokens are not used as session tokens because they expire quickly (Apple's after
 10 minutes, Google's after an hour) and Apple's cannot be refreshed on the device.
 """
+import base64
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from config import APPLE_AUDIENCES, GOOGLE_CLIENT_IDS, JWT_SECRET, SESSION_TTL_DAYS
+from config import APPLE_AUDIENCES, EASY_AUTH_ENABLED, GOOGLE_CLIENT_IDS, JWT_SECRET, SESSION_TTL_DAYS
 from contracts.fooddata_contracts import User
 from modules import user_provider
 
@@ -58,6 +65,39 @@ def sign_in_with_google(id_token: str) -> User:
 def sign_in_with_apple(identity_token: str, full_name: str | None) -> User:
     claims = _verify_provider_token(identity_token, _apple_keys, APPLE_AUDIENCES, APPLE_ISSUER)
     return user_provider.get_or_create("apple", claims["sub"], claims.get("email"), full_name or None)
+
+
+# Easy Auth maps some claim names to their long schema forms, so both spellings are checked
+_EMAIL_CLAIMS = ("email", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+                 "preferred_username", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn")
+_NAME_CLAIMS = ("name", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name")
+
+
+def sign_in_with_microsoft(request: Request) -> User:
+    """Signs in the Entra ID user that Easy Auth authenticated for this request.
+
+    Easy Auth sets these headers only for requests it authenticated, and clients cannot set
+    them themselves; that guarantee holds only behind Easy Auth, hence EASY_AUTH_ENABLED.
+    """
+    if not EASY_AUTH_ENABLED:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Microsoft sign-in is not configured")
+    user_id = request.headers.get("X-MS-CLIENT-PRINCIPAL-ID")
+    if request.headers.get("X-MS-CLIENT-PRINCIPAL-IDP") != "aad" or not user_id:
+        raise _unauthorized("Not signed in with Microsoft")
+
+    claims: dict[str, str] = {}
+    principal = request.headers.get("X-MS-CLIENT-PRINCIPAL")
+    if principal:
+        try:
+            decoded = json.loads(base64.b64decode(principal))
+            claims = {c["typ"]: c["val"] for c in decoded.get("claims", []) if "typ" in c and "val" in c}
+        except (ValueError, TypeError, KeyError):
+            claims = {}
+    email = next((claims[t] for t in _EMAIL_CLAIMS if claims.get(t)), None)
+    name = next((claims[t] for t in _NAME_CLAIMS if claims.get(t)), None) \
+        or request.headers.get("X-MS-CLIENT-PRINCIPAL-NAME")
+    return user_provider.get_or_create("microsoft", user_id, email, name)
 
 
 def issue_session_token(user: User) -> str:

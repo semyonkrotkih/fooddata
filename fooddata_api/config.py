@@ -20,27 +20,9 @@ for _key, _value in _file_values.items():
 APP_ENV = os.getenv("APP_ENVIRONMENT") if os.getenv("APP_ENVIRONMENT") is not None else "development" 
 IS_PRODUCTION = APP_ENV.lower() == "production"
 
-if IS_PRODUCTION:
-    from azure.identity import DefaultAzureCredential
-    from azure.keyvault.secrets import SecretClient
-
-    vault_url = os.environ["KEY_VAULT_URL"]
-    credential = DefaultAzureCredential()
-    client = SecretClient(
-        vault_url=vault_url,
-        credential=credential
-    )
-    EXPO_PUBLIC_API_URL = client.get_secret("expo-public-api-url").value
-    SQL_CONNECTION_STRING = client.get_secret("sql-connection-string").value
-    ANTHROPIC_API_KEY = client.get_secret("anthropic-api-key").value
-    # Signs the API's own session tokens; any long random string, e.g. `openssl rand -hex 32`
-    JWT_SECRET = client.get_secret("jwt-secret").value
-
-else:
-    EXPO_PUBLIC_API_URL = os.environ["EXPO_PUBLIC_API_URL"]
-    SQL_CONNECTION_STRING = os.environ["SQL_CONNECTION_STRING"]
-    ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
-    JWT_SECRET = os.environ["JWT_SECRET"]
+SQL_CONNECTION_STRING = os.environ["SQL_CONNECTION_STRING"]
+ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
+JWT_SECRET = os.environ["JWT_SECRET"]
 
 # Sign-in providers. These IDs are public (they ship inside the app), so they are plain
 # settings rather than Key Vault secrets. Each is a comma-separated list.
@@ -48,6 +30,11 @@ else:
 # GoogleSignin.configure({ webClientId }); Google issues the app's ID tokens for that audience.
 GOOGLE_CLIENT_IDS = [c.strip() for c in os.getenv("GOOGLE_CLIENT_IDS", "").split(",") if c.strip()]
 # APPLE_AUDIENCES: the iOS bundle identifier. Add host.exp.Exponent to accept tokens from Expo Go.
-APPLE_AUDIENCES = [a.strip() for a in os.getenv("APPLE_AUDIENCES", "com.skrotkih.helloworld").split(",") if a.strip()]
+APPLE_AUDIENCES = [a.strip() for a in os.getenv("APPLE_AUDIENCES", "dk.coded.nutrio").split(",") if a.strip()]
 # How long a session token issued by /auth/* stays valid
 SESSION_TTL_DAYS = int(os.getenv("SESSION_TTL_DAYS", "30"))
+# EASY_AUTH_ENABLED: true only where the container app's built-in authentication (Easy Auth)
+# runs in front of the API, i.e. in Azure. /auth/microsoft trusts the X-MS-CLIENT-PRINCIPAL
+# headers Easy Auth adds; without Easy Auth anyone could send those headers, so the endpoint
+# refuses to work unless this is set.
+EASY_AUTH_ENABLED = os.getenv("EASY_AUTH_ENABLED", "false").lower() in ("1", "true", "yes")
