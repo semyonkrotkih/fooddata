@@ -43,6 +43,6 @@ yarn-error.*
 __pycache__
 __init__.py
 # Copy of prod.env made by azuredeploy.py for the Docker build
-fooddata_api/prod.env
+prod.env
 readme.md
-fooddata_api/modules/__pycache__/*
+modules/__pycache__/*

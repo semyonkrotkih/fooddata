@@ -200,10 +200,10 @@ def create_acr(acr_name: str) -> bool:
 
 def _preflight() -> None:
     """Anchor cwd to the script folder so env files land next to the script."""
-    script_dir = Path(__file__).resolve().parent
-    dockerfile = script_dir / "fooddata_api" / "Dockerfile"
+    script_dir = Path(__file__).resolve().parent.parent.parent
+    dockerfile = script_dir / "api" / "Dockerfile"
     if not dockerfile.is_file():
-        print("Error: 'fooddata_api/Dockerfile' is missing next to azdeploy.py. "
+        print("Error: '../../api/Dockerfile' is missing next to azdeploy.py. "
               "Make sure you kept the exercise folder intact.")
         sys.exit(1)
     if not (script_dir / "prod.env").is_file():
@@ -330,13 +330,13 @@ def grant_acr_pull(principal_id: str, acr_name: str) -> bool:
 def copy_prod_env(identity_client_id: str) -> None:
     """Copy prod.env into the Docker build context, where the Dockerfile picks it up.
 
-    The build context is fooddata_api/, so the repo-root prod.env is not visible to
+    The build context is ../../api/api/, so the repo-root prod.env is not visible to
     COPY. Inside the image it becomes /app/.env, which config.py loads at startup.
     AZURE_CLIENT_ID is added so DefaultAzureCredential signs in as the user-assigned
     managed identity (it cannot pick one by itself when a host has several).
     """
     source = Path("prod.env")
-    target = Path("fooddata_api") / "prod.env"
+    target = Path("../../api") / "prod.env"
     shutil.copyfile(source, target)
     write_env_values(target, {"AZURE_CLIENT_ID": identity_client_id})
     print(f"Copied {source} -> {target} (baked into the image as /app/.env), "

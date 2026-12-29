@@ -11,11 +11,11 @@ ACR_NAME: str = "acr970f767e"
 CONTAINER_APP_NAME: str = "fooddata-api"
 
 def _preflight() -> None:
-    """Anchor cwd to the script folder so `az acr build ... fooddata_api/` always resolves."""
-    script_dir = Path(__file__).resolve().parent
-    dockerfile = script_dir / "fooddata_api" / "Dockerfile"
+    """Anchor cwd to the repository root so the API build paths always resolve."""
+    script_dir = Path(__file__).resolve().parent.parent.parent
+    dockerfile = script_dir / "api" / "Dockerfile"
     if not dockerfile.is_file():
-        print("Error: 'fooddata_api/Dockerfile' is missing next to azdeploy.py. "
+        print("Error: 'api/Dockerfile' is missing from the repository root. "
               "Make sure you kept the exercise folder intact.")
         sys.exit(1)
     os.chdir(script_dir)
@@ -83,15 +83,15 @@ def _env_key(line: str) -> str | None:
 
 
 def copy_prod_env() -> bool:
-    """Copy the repo-root prod.env into the build context before building.
+    """Copy the deployment prod.env into the API build context before building.
 
-    The build context is fooddata_api/, so the Dockerfile's COPY sees only
-    fooddata_api/prod.env, which becomes /app/.env in the image. Copying it on every
+    The build context is api/, so the Dockerfile's COPY sees only
+    api/prod.env, which becomes /app/.env in the image. Copying it on every
     build keeps the image in step with prod.env. Lines for _KEEP_KEYS that prod.env
     lacks are carried over from the old copy.
     """
-    source = Path("prod.env")
-    target = Path("fooddata_api") / "prod.env"
+    source = Path(__file__).resolve().with_name("prod.env")
+    target = Path("api") / "prod.env"
     if not source.is_file():
         print("Error: 'prod.env' is missing next to azuredeploycontainer.py.")
         return False
@@ -118,9 +118,9 @@ def build_image() -> bool:
             "--resource-group", RESOURCE_GROUP,
             "--registry", ACR_NAME,
             "--image", CONTAINER_IMAGE,
-            "--file", "fooddata_api/Dockerfile",
+            "--file", "api/Dockerfile",
             "--no-logs",
-            "fooddata_api/",
+            "api/",
         ],
     ):
         return False
