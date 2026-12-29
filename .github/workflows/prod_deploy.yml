@@ -17,6 +17,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Azure only accepts logins from this environment. The federated credential's subject
+    # is repo:semyonkrotkih@20366773/fooddata@1468528815:environment:production
+    environment: production
 
     steps:
       - name: Checkout

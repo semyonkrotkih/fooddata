@@ -7,8 +7,12 @@ name: AI Development Workflow
 #                   developer rework the same pull request, using the review.
 # To retry or repeat a stage, remove its label if it is still there, and add it again.
 #
-# Agents only run in jobs with a read-only token. The developer and reviewer can run
-# commands, so separate jobs without an agent push the branch and post the results.
+# The developer and reviewer can run commands, so their jobs cannot write to the
+# repository. Separate jobs without an agent push the branch and post the results.
+#
+# id-token: write lets the agent jobs request GitHub identity tokens. Other services,
+# such as Azure, must therefore not trust every token from the main branch, only those
+# of a GitHub environment (see prod_deploy.yml).
 on:
   issues:
     types: [labeled]
@@ -21,6 +25,11 @@ env:
   ISSUE: ${{ github.event.issue.number }}
   BRANCH: feature/issue-${{ github.event.issue.number }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  # Keyless login to the Claude API (workload identity federation). These IDs are not secrets.
+  WIF_RULE: fdrl_017BpXFyh9v1ozC6Lu2PwPK8
+  WIF_ORGANIZATION: b275bc95-40de-4d00-8e98-0a79924db9be
+  WIF_SERVICE_ACCOUNT: svac_01GNd3TnBFtqkLLdhfvA9uNG
+  WIF_WORKSPACE: wrkspc_01FCXUupPJeiqn3SJnPFBQEM
 
 jobs:
   prepare:
@@ -93,6 +102,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      id-token: write # Login to the Claude API
     concurrency:
       group: architect-issue-${{ github.event.issue.number }}
       cancel-in-progress: true
@@ -107,13 +117,16 @@ jobs:
           path: .ai-task
 
       # Read-only tools, so this job can post the plan itself.
-      # /proc is denied because it exposes the API key.
+      # /proc is denied because it can expose credentials.
       - name: Run architect agent
         id: agent
         timeout-minutes: 30
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_federation_rule_id: ${{ env.WIF_RULE }}
+          anthropic_organization_id: ${{ env.WIF_ORGANIZATION }}
+          anthropic_service_account_id: ${{ env.WIF_SERVICE_ACCOUNT }}
+          anthropic_workspace_id: ${{ env.WIF_WORKSPACE }}
           github_token: ${{ github.token }}
           prompt: |
             Read .github/prompts/architect.md and follow it.
@@ -146,6 +159,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # Login to the Claude API
     concurrency:
       group: developer-issue-${{ github.event.issue.number }}
       cancel-in-progress: false
@@ -183,7 +197,10 @@ jobs:
         timeout-minutes: 60
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_federation_rule_id: ${{ env.WIF_RULE }}
+          anthropic_organization_id: ${{ env.WIF_ORGANIZATION }}
+          anthropic_service_account_id: ${{ env.WIF_SERVICE_ACCOUNT }}
+          anthropic_workspace_id: ${{ env.WIF_WORKSPACE }}
           github_token: ${{ github.token }}
           prompt: |
             Read .github/prompts/developer.md and follow it.
@@ -324,6 +341,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # Login to the Claude API
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,7 +373,10 @@ jobs:
         timeout-minutes: 45
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic_federation_rule_id: ${{ env.WIF_RULE }}
+          anthropic_organization_id: ${{ env.WIF_ORGANIZATION }}
+          anthropic_service_account_id: ${{ env.WIF_SERVICE_ACCOUNT }}
+          anthropic_workspace_id: ${{ env.WIF_WORKSPACE }}
           github_token: ${{ github.token }}
           prompt: |
             Read .github/prompts/reviewer.md and follow it.
